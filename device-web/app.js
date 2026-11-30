@@ -4,6 +4,7 @@ let deviceId = null;
 let peerConnection = null;
 let localStream = null;
 let icePollInterval = null;
+let resetPollInterval = null;
 
 // Elemen UI
 const states = {
@@ -36,16 +37,10 @@ async function updateStatus(status) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ device_id: deviceId, status: status })
         });
-    } catch (e) {
-        console.log("Gagal update status", e);
-    }
+    } catch (e) { console.log("Gagal update status", e); }
 }
 
-window.addEventListener('beforeunload', () => {
-    if (localStream) {
-        updateStatus('offline');
-    }
-});
+window.addEventListener('beforeunload', () => { if (localStream) updateStatus('offline'); });
 
 window.onload = async () => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -63,7 +58,6 @@ window.onload = async () => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: pairingToken })
         });
-        
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Token tidak valid");
 
@@ -78,48 +72,49 @@ window.onload = async () => {
 btnApprove.onclick = async () => {
     showState('loading');
     try {
-        const deviceInfo = {
-            name: navigator.userAgent.includes("Android") ? "Android Device" : "Unknown Device",
-            browser: navigator.userAgent
-        };
-
+        const deviceInfo = { name: navigator.userAgent.includes("Android") ? "Android Device" : "Unknown Device", browser: navigator.userAgent };
         const res = await fetch(`${API_BASE}/api/pair/confirm?token=${pairingToken}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(deviceInfo)
         });
-        
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Gagal melakukan pairing");
 
         deviceId = data.device_id;
         showState('dashboard');
+        startResetPolling(); // Mulai dengarkan jika orang tua minta reset
     } catch (err) {
         errorMsgEl.innerText = err.message;
         showState('error');
     }
 };
 
-async function startSharing(type) {
-    // Pastikan sisa sesi lama benar-benar bersih
-    stopSharing();
+// --- DENGARKAN PERINTAH RESET DARI ORANG TUA ---
+function startResetPolling() {
+    if (resetPollInterval) clearInterval(resetPollInterval);
+    resetPollInterval = setInterval(async () => {
+        if (!deviceId || !localStream) return; // Hanya peduli reset jika sedang berbagi
+        try {
+            const res = await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`);
+            const data = await res.json();
+            if (data.reset) {
+                console.log("Orang tua terhubung ulang. Membuat jalur WebRTC baru...");
+                await initWebRTC(); // Hancurkan koneksi lama, buat offer baru
+            }
+        } catch (e) { console.log("Reset poll error", e); }
+    }, 2500); // Cek setiap 2.5 detik
+}
 
+async function startSharing(type) {
+    stopSharing();
     try {
         if (type === 'screen') {
-            localStream = await navigator.mediaDevices.getDisplayMedia({
-                video: { displaySurface: "monitor", cursor: "always" },
-                audio: false
-            });
+            localStream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: "monitor", cursor: "always" }, audio: false });
         } else if (type === 'cam_front') {
-            localStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: "user" },
-                audio: false
-            });
+            localStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
         } else if (type === 'cam_back') {
-            localStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: "environment" },
-                audio: false
-            });
+            localStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
         }
 
         sharingControls.style.display = 'none';
@@ -129,23 +124,14 @@ async function startSharing(type) {
         statusBadge.classList.add('sharing');
 
         await updateStatus('online');
-
-        if (type === 'screen') {
-            localStream.getVideoTracks()[0].onended = stopSharing;
-        }
+        if (type === 'screen') localStream.getVideoTracks()[0].onended = stopSharing;
 
         await initWebRTC();
 
     } catch (err) {
-        if (err.name === 'NotAllowedError') {
-            alert("Izin ditolak. Harap izinkan akses.");
-        } else if (err.name === 'NotSupportedError') {
-            alert("Perangkat/Browser ini tidak mendukung fitur ini.");
-        } else {
-            alert("Terjadi kesalahan: " + err.message);
-        }
-        console.error("Share error:", err);
-        stopSharing(); // Bersihkan jika gagal
+        if (err.name === 'NotAllowedError') alert("Izin ditolak.");
+        else alert("Terjadi kesalahan: " + err.message);
+        stopSharing();
     }
 }
 
@@ -154,49 +140,41 @@ btnShareCamFront.onclick = () => startSharing('cam_front');
 btnShareCamBack.onclick = () => startSharing('cam_back');
 
 function stopSharing() {
-    if (localStream) {
-        localStream.getTracks().forEach(track => track.stop());
-        localStream = null;
-    }
-    if (peerConnection) {
-        peerConnection.close();
-        peerConnection = null;
-    }
-    if (icePollInterval) {
-        clearInterval(icePollInterval);
-        icePollInterval = null;
-    }
+    if (localStream) { localStream.getTracks().forEach(track => track.stop()); localStream = null; }
+    if (peerConnection) { peerConnection.close(); peerConnection = null; }
+    if (icePollInterval) { clearInterval(icePollInterval); icePollInterval = null; }
     
     sharingControls.style.display = 'block';
     btnStopShare.style.display = 'none';
     sharingIndicator.style.display = 'none';
     statusBadge.innerText = "Terhubung";
     statusBadge.classList.remove('sharing');
-
     updateStatus('offline');
 }
 
 btnStopShare.onclick = stopSharing;
 
+// --- INISIALISASI WEBRTC (Selalu Buat Baru) ---
 async function initWebRTC() {
-    peerConnection = new RTCPeerConnection({
-        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-    });
+    // Hancurkan koneksi lama jika ada (ini yang bikin tidak blank hitam)
+    if (peerConnection) {
+        peerConnection.close();
+        peerConnection = null;
+    }
+    if (icePollInterval) {
+        clearInterval(icePollInterval);
+    }
 
-    localStream.getTracks().forEach(track => {
-        peerConnection.addTrack(track, localStream);
-    });
+    peerConnection = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+
+    localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
 
     peerConnection.onicecandidate = (event) => {
         if (event.candidate) {
             fetch(`${API_BASE}/api/signaling/ice`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
-                    device_id: deviceId, 
-                    candidate: event.candidate,
-                    role: 'child' 
-                })
+                body: JSON.stringify({ device_id: deviceId, candidate: event.candidate, role: 'child' })
             });
         }
     };
@@ -215,42 +193,32 @@ async function initWebRTC() {
 
 async function pollForAnswer() {
     if (!peerConnection || peerConnection.signalingState === "closed") return;
-
     try {
         const res = await fetch(`${API_BASE}/api/signaling/answer?device_id=${deviceId}`);
         if (res.ok) {
             const data = await res.json();
             if (data.sdp) {
-                const remoteDesc = new RTCSessionDescription({ type: 'answer', sdp: data.sdp });
-                await peerConnection.setRemoteDescription(remoteDesc);
+                await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: data.sdp }));
                 startIcePolling();
-                return; 
+                return;
             }
         }
-    } catch (e) {
-        console.log("Menunggu jawaban...");
-    }
-    
+    } catch (e) { console.log("Menunggu jawaban..."); }
     setTimeout(pollForAnswer, 2000);
 }
 
 function startIcePolling() {
     if (icePollInterval) clearInterval(icePollInterval);
-
     icePollInterval = setInterval(async () => {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
-
         try {
             const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}?role=child`);
             if (res.ok) {
                 const data = await res.json();
                 data.candidates.forEach(candidate => {
-                    peerConnection.addIceCandidate(new RTCIceCandidate(candidate))
-                        .catch(e => console.log("Error add ICE:", e));
+                    peerConnection.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.log(e));
                 });
             }
-        } catch (e) {
-            console.log("Polling ICE error", e);
-        }
+        } catch (e) { console.log("Polling ICE error", e); }
     }, 2000);
 }
