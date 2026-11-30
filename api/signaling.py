@@ -27,3 +27,14 @@ async def submit_ice(req: IceRequest):
     await redis.lpush(f"signal:{req.device_id}:ice", json.dumps(req.candidate))
     await redis.expire(f"signal:{req.device_id}:ice", 300)
     return {"status": "ok"}
+
+
+@router.get("/api/signaling/answer")
+async def get_answer(device_id: str):
+    """Dipanggil oleh HP Anak untuk mengecek apakah Orang Tua sudah menjawab"""
+    answer = await redis.get(f"signal:{device_id}:answer")
+    if answer:
+        # Hapus setelah dibaca agar tidak diproses dua kali
+        await redis.delete(f"signal:{device_id}:answer")
+        return {"sdp": answer}
+    raise HTTPException(status_code=404, detail="Belum ada jawaban")
