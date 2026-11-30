@@ -28,7 +28,6 @@ function showState(stateName) {
     states[stateName].classList.add('active');
 }
 
-// Fungsi untuk update status ke Backend
 async function updateStatus(status) {
     if (!deviceId) return;
     try {
@@ -42,14 +41,12 @@ async function updateStatus(status) {
     }
 }
 
-// Tangani saat browser ditutup (HP Anak menutup Chrome)
 window.addEventListener('beforeunload', () => {
     if (localStream) {
         updateStatus('offline');
     }
 });
 
-// 1. Inisialisasi saat halaman dimuat
 window.onload = async () => {
     const urlParams = new URLSearchParams(window.location.search);
     pairingToken = urlParams.get('token');
@@ -78,7 +75,6 @@ window.onload = async () => {
     }
 };
 
-// 2. Tombol Setujui ditekan
 btnApprove.onclick = async () => {
     showState('loading');
     try {
@@ -104,8 +100,10 @@ btnApprove.onclick = async () => {
     }
 };
 
-// 3. FUNGSI BERBAGI MEDIA (Layar / Kamera)
 async function startSharing(type) {
+    // Pastikan sisa sesi lama benar-benar bersih
+    stopSharing();
+
     try {
         if (type === 'screen') {
             localStream = await navigator.mediaDevices.getDisplayMedia({
@@ -124,14 +122,12 @@ async function startSharing(type) {
             });
         }
 
-        // Update UI
         sharingControls.style.display = 'none';
         btnStopShare.style.display = 'block';
         sharingIndicator.style.display = 'block';
         statusBadge.innerText = "Sedang Berbagi";
         statusBadge.classList.add('sharing');
 
-        // Beritahu server bahwa perangkat ONLINE
         await updateStatus('online');
 
         if (type === 'screen') {
@@ -149,16 +145,15 @@ async function startSharing(type) {
             alert("Terjadi kesalahan: " + err.message);
         }
         console.error("Share error:", err);
+        stopSharing(); // Bersihkan jika gagal
     }
 }
 
-// Event Listeners untuk Tombol Share
 btnShareScreen.onclick = () => startSharing('screen');
 btnShareCamFront.onclick = () => startSharing('cam_front');
 btnShareCamBack.onclick = () => startSharing('cam_back');
 
-// 4. Hentikan Berbagi
-async function stopSharing() {
+function stopSharing() {
     if (localStream) {
         localStream.getTracks().forEach(track => track.stop());
         localStream = null;
@@ -178,13 +173,11 @@ async function stopSharing() {
     statusBadge.innerText = "Terhubung";
     statusBadge.classList.remove('sharing');
 
-    // Beritahu server bahwa perangkat OFFLINE
-    await updateStatus('offline');
+    updateStatus('offline');
 }
 
 btnStopShare.onclick = stopSharing;
 
-// 5. WebRTC Logic (Membuat Offer)
 async function initWebRTC() {
     peerConnection = new RTCPeerConnection({
         iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
@@ -220,7 +213,6 @@ async function initWebRTC() {
     pollForAnswer();
 }
 
-// 6. Polling Menerima Jawaban (Answer)
 async function pollForAnswer() {
     if (!peerConnection || peerConnection.signalingState === "closed") return;
 
@@ -242,7 +234,6 @@ async function pollForAnswer() {
     setTimeout(pollForAnswer, 2000);
 }
 
-// 7. Polling ICE Candidates dari Orang Tua
 function startIcePolling() {
     if (icePollInterval) clearInterval(icePollInterval);
 
