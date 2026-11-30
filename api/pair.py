@@ -22,7 +22,7 @@ async def create_pairing_token(req: CreatePairRequest):
     data = {"parent_id": req.parent_id, "status": "pending"}
     await redis.setex(f"pair:{token}", 600, json.dumps(data))
     
-    pairing_url = f"https://vynora-remote.vercel.app/device/?token={token}"
+    pairing_url = f"https://vynora-shadow.vercel.app/device/?token={token}"
     return {"status": "success", "token": token, "url": pairing_url}
 
 @router.post("/api/pair/validate")
