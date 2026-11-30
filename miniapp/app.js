@@ -150,12 +150,22 @@ function deleteDevice(deviceId) {
         'Perangkat akan dilepas dari akun Anda. Anda perlu pairing ulang untuk menghubungkan kembali.',
         async () => {
             try {
-                const res = await fetch(`${API_BASE}/api/devices/${deviceId}`, {
-                    method: 'DELETE', headers: getHeaders()
+                const res = await fetch(`${API_BASE}/api/devices/delete`, {
+                    method: 'POST', // ✅ Pakai POST agar tidak error Not Found di iOS
+                    headers: getHeaders(),
+                    body: JSON.stringify({ device_id: deviceId })
                 });
-                if (res.ok) { toast('Perangkat dihapus', 'success'); loadDevices(); }
-                else { const d = await res.json(); toast(d.detail || 'Gagal', 'error'); }
-            } catch { toast('Kesalahan jaringan', 'error'); }
+                
+                if (res.ok) { 
+                    toast('Perangkat dihapus', 'success'); 
+                    loadDevices(); 
+                } else { 
+                    const d = await res.json(); 
+                    toast(d.detail || 'Gagal menghapus', 'error'); 
+                }
+            } catch { 
+                toast('Kesalahan jaringan', 'error'); 
+            }
         }
     );
 }
@@ -180,7 +190,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
     let videoTrackReceived = false;
 
-    // Watchdog: 12 detik (naik dari 8) untuk toleransi jaringan lambat
     const watchdog = setTimeout(() => {
         if (!videoTrackReceived && peerConnection) {
             toast('Video tidak diterima. Sinyal terputus.', 'error');
@@ -193,7 +202,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`, { method: 'POST' });
         }
 
-        // ✅ LONG-POLL: langsung dapat offer begitu child kirim. Retry 3x kalau timeout.
         let offerData = null;
         for (let attempt = 0; attempt < 3; attempt++) {
             loader.querySelector('span').textContent =
@@ -286,7 +294,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     }
 }
 
-/* ========== ICE POLLING (ADAPTIF) ========== */
+/* ========== ICE POLLING ========== */
 function startIcePolling(deviceId) {
     if (icePollTimer) clearInterval(icePollTimer);
 
@@ -305,10 +313,8 @@ function startIcePolling(deviceId) {
         } catch {}
     };
 
-    // 200ms selama 15 detik pertama (fase koneksi awal)
     icePollTimer = setInterval(pollOnce, 200);
 
-    // Setelah 15 detik, turunkan ke 2000ms (sudah connected biasanya)
     setTimeout(() => {
         if (icePollTimer) {
             clearInterval(icePollTimer);
@@ -354,7 +360,6 @@ async function switchSource(mode) {
             body: JSON.stringify({ command: mode })
         });
 
-        // Beri waktu Android: 500ms command polling + 600ms hardware release + buffer
         await new Promise(r => setTimeout(r, 1400));
 
         stopViewing(true);
