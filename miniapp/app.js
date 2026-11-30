@@ -172,11 +172,13 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         }
 
         let offerData = null;
-        for (let i = 0; i < 30; i++) {
-            await new Promise(r => setTimeout(r, 1000));
+        // ✅ OPTIMASI: Cek offer setiap 300ms (sebelumnya 1000ms). Max 30 detik.
+        for (let i = 0; i < 100; i++) { 
+            await new Promise(r => setTimeout(r, 300));
             const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
             if (offerRes.ok) { offerData = await offerRes.json(); break; }
         }
+        
         if (!offerData) throw new Error("HP anak tidak merespons. Pastikan sedang berbagi.");
 
         loader.querySelector('span').textContent = 'Menghubungkan ke layar...';
@@ -204,7 +206,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 videoEl.muted = true;
                 videoEl.play().then(() => {
                     loader.style.display = 'none';
-                    // Deteksi orientasi untuk aspect ratio container
                     const track = event.streams[0].getVideoTracks()[0];
                     if (track) {
                         const s = track.getSettings();
@@ -245,8 +246,10 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     }
 }
 
+// ✅ Ganti fungsi startIcePolling juga
 function startIcePolling(deviceId) {
     if (pollInterval) clearInterval(pollInterval);
+    // ✅ OPTIMASI: Cek ICE setiap 1000ms (sebelumnya 2000ms)
     pollInterval = setInterval(async () => {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
         try {
@@ -256,7 +259,7 @@ function startIcePolling(deviceId) {
                 data.candidates.forEach(c => peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(() => {}));
             }
         } catch {}
-    }, 2000);
+    }, 1000); 
 }
 
 function stopViewing(silent = false) {
