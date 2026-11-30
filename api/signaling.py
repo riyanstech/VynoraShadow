@@ -16,12 +16,8 @@ class IceRequest(BaseModel):
 
 @router.post("/api/signaling/reset/{device_id}")
 async def reset_session(device_id: str):
-    """
-    Dipanggil Orang Tua saat membuka Mini App.
-    Menghapus semua sisa sesi lama (Offer, Answer, ICE) agar bersih total.
-    """
     await redis.setex(f"signal:{device_id}:reset", 60, "1")
-    await redis.delete(f"signal:{device_id}:offer") # HAPUS OFFER LAMA (KUNCI UTAMA)
+    await redis.delete(f"signal:{device_id}:offer") 
     await redis.delete(f"signal:{device_id}:answer")
     await redis.delete(f"signal:{device_id}:ice_parent")
     await redis.delete(f"signal:{device_id}:ice_child")
@@ -29,7 +25,6 @@ async def reset_session(device_id: str):
 
 @router.get("/api/signaling/reset/{device_id}")
 async def check_reset(device_id: str):
-    """Dicek oleh HP Anak. Jika True, HP Anak wajib buat WebRTC baru."""
     is_reset = await redis.get(f"signal:{device_id}:reset")
     if is_reset:
         await redis.delete(f"signal:{device_id}:reset")
@@ -38,17 +33,16 @@ async def check_reset(device_id: str):
 
 @router.post("/api/signaling/offer")
 async def submit_offer(req: OfferRequest):
-    """HP Anak mengirim SDP Offer baru"""
     await redis.delete(f"signal:{req.device_id}:answer")
     await redis.delete(f"signal:{req.device_id}:ice_parent")
     await redis.delete(f"signal:{req.device_id}:ice_child")
     
+    # Simpan offer selama 5 menit
     await redis.setex(f"signal:{req.device_id}:offer", 300, req.sdp)
     return {"status": "ok"}
 
 @router.get("/api/signaling/offer")
 async def get_offer(device_id: str):
-    """Mini App mengambil SDP Offer. Akan error 404 jika HP Anak belum buat offer baru."""
     offer = await redis.get(f"signal:{device_id}:offer")
     if not offer:
         raise HTTPException(status_code=404, detail="Menunggu HP Anak membuat koneksi baru...")
@@ -63,7 +57,7 @@ async def submit_answer(req: OfferRequest):
 async def get_answer(device_id: str):
     answer = await redis.get(f"signal:{device_id}:answer")
     if answer:
-        await redis.delete(f"signal:{device_id}:answer")
+        await redis.delete(f"signal:{device_id}:answer") # Hapus setelah diambil
         return {"sdp": answer}
     raise HTTPException(status_code=404, detail="Belum ada jawaban")
 
@@ -79,8 +73,12 @@ async def get_ice_candidates(device_id: str, role: str):
     opposite_role = "child" if role == "parent" else "parent"
     list_key = f"signal:{device_id}:ice_{opposite_role}"
     
+    # Ambil semua data
     candidates = await redis.lrange(list_key, 0, -1)
+    
     if candidates:
-        await redis.delete(list_key)
+        # PERBAIKAN: Gunakan ltrim (potong list) daripada delete, 
+        # agar data baru yang masuk saat proses ini berjalan tidak ikut terhapus.
+        await redis.ltrim(list_key, len(candidates), -1)
     
     return {"candidates": [json.loads(c) for c in candidates]}
