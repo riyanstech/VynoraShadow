@@ -86,11 +86,21 @@ async function startViewing(deviceId) {
 
         document.getElementById('video-loader').innerText = "Menghubungkan ke layar...";
 
-        // HANYA STUN SERVER (Sesuai Android)
+        // Ganti bagian ini di dalam app.js
         peerConnection = new RTCPeerConnection({ 
             iceServers: [
                 { urls: "stun:stun.l.google.com:19302" },
-                { urls: "stun:stun1.l.google.com:19302" }
+                // TURN SERVER DARI METERED
+                {
+                    urls: "turn:global.relay.metered.ca:80",
+                    username: "49e044d156579e73db8bc010", // Ganti dengan Username Anda
+                    credential: "n6/eFZoSEq6DWzEV" // Ganti dengan Password Anda
+                },
+                {
+                    urls: "turn:global.relay.metered.ca:443",
+                    username: "49e044d156579e73db8bc010",
+                    credential: "n6/eFZoSEq6DWzEV"
+                }
             ] 
         });
 
