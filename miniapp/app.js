@@ -31,7 +31,6 @@ async function loadDevices() {
         data.devices.forEach(device => {
             const card = document.createElement('div');
             card.className = 'device-card';
-            // Menambahkan tombol Hapus dengan styling bawaan
             card.innerHTML = `
                 <div class="device-info">
                     <h3>${device.device_name}</h3>
@@ -60,7 +59,6 @@ async function deleteDevice(deviceId) {
         });
         
         if (res.ok) {
-            // Muat ulang daftar perangkat setelah dihapus
             loadDevices();
         } else {
             const data = await res.json();
@@ -73,11 +71,19 @@ async function deleteDevice(deviceId) {
 
 // --- 2. MULAI LIHAT LAYAR (WebRTC Parent Side) ---
 async function startViewing(deviceId) {
+    // Hentikan sesi lama jika ada (PENTING UNTUK SESI KEDUA)
+    stopViewing();
+
     currentDeviceId = deviceId;
     document.getElementById('dashboard-view').classList.add('hidden');
     document.getElementById('viewer-view').classList.remove('hidden');
     document.getElementById('video-loader').style.display = 'flex';
     document.getElementById('video-loader').innerText = "Menunggu sinyal dari HP Anak...";
+
+    const videoEl = document.getElementById('remote-video');
+    // RESET TOTAL ELEMEN VIDEO AGAR TIDAK BLANK HITAM
+    videoEl.srcObject = null;
+    videoEl.load();
 
     try {
         const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
@@ -90,7 +96,6 @@ async function startViewing(deviceId) {
         });
 
         peerConnection.ontrack = (event) => {
-            const videoEl = document.getElementById('remote-video');
             videoEl.srcObject = event.streams[0];
             videoEl.muted = true;
             videoEl.play().catch(e => console.log("Autoplay error:", e));
@@ -153,12 +158,21 @@ function startIcePolling(deviceId) {
 
 // --- 4. HENTIKAN SESI ---
 function stopViewing() {
-    if (pollInterval) clearInterval(pollInterval);
+    if (pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+    }
     if (peerConnection) {
         peerConnection.close();
         peerConnection = null;
     }
-    document.getElementById('remote-video').srcObject = null;
+    
+    const videoEl = document.getElementById('remote-video');
+    if (videoEl) {
+        videoEl.pause();
+        videoEl.srcObject = null;
+    }
+
     document.getElementById('viewer-view').classList.add('hidden');
     document.getElementById('dashboard-view').classList.remove('hidden');
 }
