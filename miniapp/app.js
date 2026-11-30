@@ -1,3 +1,5 @@
+// Ganti seluruh isi file app.js Anda dengan ini
+
 const API_BASE = "https://vynora-shadow.vercel.app"; 
 const tg = window.Telegram.WebApp;
 tg.expand();
@@ -79,17 +81,16 @@ async function startViewing(deviceId) {
         }
 
         if (!offerData) {
-            throw new Error("HP Anak tidak merespons. Pastikan aplikasi Vynora masih terbuka.");
+            throw new Error("Gagal: HP Anak tidak mengirimkan SDP Offer. Pastikan Logcat di HP Anak tidak ada tulisan 'GAGAL MEMBUAT OFFER'.");
         }
 
         document.getElementById('video-loader').innerText = "Menghubungkan ke layar...";
 
-        // PERBAIKAN: Tambahkan TURN Server
+        // HANYA STUN SERVER (Sesuai Android)
         peerConnection = new RTCPeerConnection({ 
             iceServers: [
                 { urls: "stun:stun.l.google.com:19302" },
-                { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-                { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" }
+                { urls: "stun:stun1.l.google.com:19302" }
             ] 
         });
 
@@ -117,7 +118,7 @@ async function startViewing(deviceId) {
         peerConnection.oniceconnectionstatechange = () => {
             console.log("WebRTC State:", peerConnection.iceConnectionState);
             if (peerConnection.iceConnectionState === "failed") {
-                tg.showAlert("Koneksi Jaringan Gagal. Silakan coba lagi atau ganti jaringan Wi-Fi.");
+                tg.showAlert("Koneksi Jaringan Gagal (ICE Failed).");
             }
         };
 
@@ -125,11 +126,14 @@ async function startViewing(deviceId) {
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
-        await fetch(`${API_BASE}/api/signaling/answer`, {
+        // Kirim Answer ke server
+        const ansRes = await fetch(`${API_BASE}/api/signaling/answer`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ device_id: deviceId, sdp: answer.sdp })
         });
+        
+        if(!ansRes.ok) throw new Error("Gagal mengirim jawaban ke server Vercel.");
 
         startIcePolling(deviceId);
 
