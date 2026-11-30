@@ -18,7 +18,7 @@ function getHeaders() {
 function toast(msg, type = 'info') {
     const el = document.getElementById('toast');
     el.textContent = msg;
-    el.style.background = type === 'error' ? '#e74c3c' : (type === 'success' ? '#2ecc71' : '#333');
+    el.style.color = type === 'error' ? '#ff6b6b' : (type === 'success' ? '#4ade80' : '#ffffff');
     el.classList.add('show');
     clearTimeout(el._t);
     el._t = setTimeout(() => el.classList.remove('show'), 2600);
@@ -65,10 +65,10 @@ function renderSkeleton() {
         const sk = document.createElement('div');
         sk.className = 'device-card';
         sk.innerHTML = `
-            <div class="skeleton" style="width:48px;height:48px;border-radius:50%;flex-shrink:0;"></div>
+            <div class="skeleton" style="width:48px;height:48px;border-radius:14px;flex-shrink:0;"></div>
             <div style="flex:1;">
-                <div class="skeleton" style="height:14px;width:60%;margin-bottom:8px;"></div>
-                <div class="skeleton" style="height:10px;width:40%;"></div>
+                <div class="skeleton" style="height:16px;width:60%;margin-bottom:8px;"></div>
+                <div class="skeleton" style="height:12px;width:40%;"></div>
             </div>`;
         list.appendChild(sk);
     }
@@ -88,7 +88,7 @@ async function loadDevices(showLoading = true) {
         document.getElementById('stat-offline').textContent = currentDevices.length - online;
         document.getElementById('subtitle').textContent = currentDevices.length === 0
             ? 'Belum ada perangkat'
-            : `${online}/${currentDevices.length} online`;
+            : `${online} perangkat aktif`;
         document.getElementById('last-update').textContent =
             'Diperbarui ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
@@ -98,7 +98,7 @@ async function loadDevices(showLoading = true) {
         if (currentDevices.length === 0) {
             listEl.innerHTML = `
                 <div class="empty-state">
-                    <div class="empty-icon">📱</div>
+                    <svg class="icon empty-icon"><use href="#ic-device"/></svg>
                     <h3>Belum ada perangkat</h3>
                     <p>Buka bot Telegram dan pilih "Pairing Perangkat Baru" untuk menambahkan.</p>
                 </div>`;
@@ -119,8 +119,12 @@ async function loadDevices(showLoading = true) {
                     </div>
                 </div>
                 <div class="card-actions">
-                    <button class="btn-icon primary" data-action="view" title="Lihat">▶</button>
-                    <button class="btn-icon danger"  data-action="delete" title="Hapus">🗑</button>
+                    <button class="btn-icon primary" data-action="view" title="Lihat">
+                        <svg class="icon"><use href="#ic-play"/></svg>
+                    </button>
+                    <button class="btn-icon danger"  data-action="delete" title="Hapus">
+                        <svg class="icon"><use href="#ic-trash"/></svg>
+                    </button>
                 </div>`;
             card.querySelector('[data-action="view"]').onclick = () =>
                 startViewing(device.device_id, device.device_name, false, device.source || 'screen');
@@ -172,8 +176,8 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         }
 
         let offerData = null;
-        // ✅ OPTIMASI: Cek offer setiap 300ms (sebelumnya 1000ms). Max 30 detik.
-        for (let i = 0; i < 100; i++) { 
+        // Polling cepat: cek tiap 300ms (maks 15 detik)
+        for (let i = 0; i < 50; i++) { 
             await new Promise(r => setTimeout(r, 300));
             const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
             if (offerRes.ok) { offerData = await offerRes.json(); break; }
@@ -225,8 +229,12 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 });
             }
         };
+        
         peerConnection.oniceconnectionstatechange = () => {
-            if (peerConnection.iceConnectionState === 'failed') toast('Koneksi ICE gagal', 'error');
+            if (peerConnection?.iceConnectionState === 'failed') {
+                loader.style.display = 'none';
+                toast('Koneksi jaringan gagal', 'error');
+            }
         };
 
         await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: offerData.sdp }));
@@ -246,10 +254,8 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     }
 }
 
-// ✅ Ganti fungsi startIcePolling juga
 function startIcePolling(deviceId) {
     if (pollInterval) clearInterval(pollInterval);
-    // ✅ OPTIMASI: Cek ICE setiap 1000ms (sebelumnya 2000ms)
     pollInterval = setInterval(async () => {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
         try {
@@ -283,29 +289,25 @@ async function switchSource(mode) {
                 : mode === 'camera_front' ? 'Kamera Depan' : 'Kamera Belakang';
 
     switching = true;
-    // Disable tombol sementara
     document.querySelectorAll('.source-btn').forEach(b => b.disabled = true);
+    
     try {
         setActiveSourceButton(mode);
         currentSource = mode;
 
-        // 1. Kirim perintah ke child
+        const loader = document.getElementById('video-loader');
+        loader.style.display = 'flex';
+        loader.querySelector('span').textContent = `Beralih ke ${label}...`;
+
         await fetch(`${API_BASE}/api/signaling/command/${devId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ command: mode })
         });
-        toast(`Beralih ke ${label}...`, 'success');
 
-        // 2. Loading indicator
-        const loader = document.getElementById('video-loader');
-        loader.style.display = 'flex';
-        loader.querySelector('span').textContent = `Beralih ke ${label}...`;
+        // Beri waktu Android untuk switch hardware (600ms) + buat koneksi baru
+        await new Promise(r => setTimeout(r, 1500));
 
-        // 3. Beri waktu child switch capturer + create offer baru
-        await new Promise(r => setTimeout(r, 2500));
-
-        // 4. Restart viewing (skipReset karena child sudah posting offer baru)
         stopViewing(true);
         await startViewing(devId, name, true, mode);
     } catch (e) {
@@ -328,15 +330,6 @@ document.getElementById('btn-refresh').onclick = () => {
     loadDevices();
     try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
 };
-document.getElementById('btn-help').onclick = () => tg.showAlert(
-    "Panduan:\n" +
-    "1. Buka bot Telegram\n" +
-    "2. Pilih 'Pairing Perangkat Baru'\n" +
-    "3. Scan QR dengan HP anak\n" +
-    "4. Di HP anak, klik 'Mulai Berbagi'\n" +
-    "5. Di sini, klik ▶ untuk live view\n" +
-    "6. Di viewer, klik 🖥️/📷/📸 untuk switch source"
-);
 document.getElementById('btn-pair-new').onclick = () => tg.close();
 
 /* ========== INIT ========== */
