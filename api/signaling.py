@@ -17,6 +17,12 @@ class IceRequest(BaseModel):
 @router.post("/api/signaling/offer")
 async def submit_offer(req: OfferRequest):
     """HP Anak mengirim SDP Offer"""
+    # BERSIHKAN SINYAL LAMA SEBELUM MEMULAI SESI BARU
+    await redis.delete(f"signal:{req.device_id}:answer")
+    await redis.delete(f"signal:{req.device_id}:ice_parent")
+    await redis.delete(f"signal:{req.device_id}:ice_child")
+    
+    # Simpan offer baru
     await redis.setex(f"signal:{req.device_id}:offer", 300, req.sdp)
     return {"status": "ok"}
 
