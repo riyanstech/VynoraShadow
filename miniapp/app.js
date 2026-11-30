@@ -6,7 +6,7 @@ tg.setHeaderColor('#000000');
 
 let peerConnection = null;
 let currentDeviceId = null;
-let pollInterval = null;
+let icePollTimer = null;
 let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
@@ -15,7 +15,6 @@ let switching = false;
 function getHeaders() {
     return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
 }
-
 function toast(msg, type = 'info') {
     const el = document.getElementById('toast');
     if (!el) return;
@@ -26,7 +25,6 @@ function toast(msg, type = 'info') {
     el._t = setTimeout(() => el.classList.remove('show'), 2600);
     try { tg.HapticFeedback.impactOccurred(type === 'error' ? 'rigid' : 'light'); } catch (e) {}
 }
-
 function confirmSheet(title, desc, onOk) {
     const sheet = document.getElementById('confirm-sheet');
     document.getElementById('confirm-title').textContent = title;
@@ -38,20 +36,18 @@ function confirmSheet(title, desc, onOk) {
     ok.onclick = () => { close(); onOk(); };
     cancel.onclick = close;
 }
-
 function setActiveSourceButton(source) {
     document.querySelectorAll('.source-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.source === source);
     });
 }
-
 function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[c]));
 }
 
-/* ========== NAVIGASI TAB ========== */
+/* ========== TAB NAV ========== */
 document.querySelectorAll('.nav-item').forEach(btn => {
     btn.onclick = () => {
         document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -131,8 +127,7 @@ async function loadDevices(showLoading = true) {
                         <svg class="icon"><use href="#ic-trash"/></svg>
                     </button>
                 </div>`;
-            
-            // Cek jika offline, tombol tidak bisa diklik dan munculkan pesan
+
             if (isOnline) {
                 card.querySelector('[data-action="view"]').onclick = () =>
                     startViewing(device.device_id, device.device_name, false, device.source || 'screen');
@@ -140,7 +135,7 @@ async function loadDevices(showLoading = true) {
                 card.querySelector('[data-action="view"]').onclick = () =>
                     toast('Perangkat sedang offline. Minta anak membuka aplikasi.', 'error');
             }
-            
+
             card.querySelector('[data-action="delete"]').onclick = () => deleteDevice(device.device_id);
             listEl.appendChild(card);
         });
@@ -165,7 +160,7 @@ function deleteDevice(deviceId) {
     );
 }
 
-/* ========== VIEWER (TANGKAPAN LAYAR/KAMERA) ========== */
+/* ========== VIEWER (CONNECT KILAT) ========== */
 async function startViewing(deviceId, name, skipReset = false, initialSource = 'screen') {
     stopViewing(true);
     currentDeviceId = deviceId;
@@ -178,37 +173,43 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
     const loader = document.getElementById('video-loader');
     loader.style.display = 'flex';
-    loader.querySelector('span').textContent = skipReset ? 'Menghubungkan...' : 'Menyegarkan koneksi...';
+    loader.querySelector('span').textContent = skipReset ? 'Menghubungkan...' : 'Menyiapkan sesi...';
 
     const videoEl = document.getElementById('remote-video');
     videoEl.srcObject = null;
 
     let videoTrackReceived = false;
 
-    // ✅ WATCHDOG: Jika 8 detik tidak ada gambar, hentikan loading
+    // Watchdog: 12 detik (naik dari 8) untuk toleransi jaringan lambat
     const watchdog = setTimeout(() => {
         if (!videoTrackReceived && peerConnection) {
-            toast('Gagal menerima video dari perangkat. Sinyal terputus.', 'error');
+            toast('Video tidak diterima. Sinyal terputus.', 'error');
             stopViewing();
         }
-    }, 8000);
+    }, 12000);
 
     try {
         if (!skipReset) {
             await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`, { method: 'POST' });
         }
 
+        // ✅ LONG-POLL: langsung dapat offer begitu child kirim. Retry 3x kalau timeout.
         let offerData = null;
-        // Polling cepat 300ms (Maksimal 15 detik)
-        for (let i = 0; i < 50; i++) { 
-            await new Promise(r => setTimeout(r, 300));
-            const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
-            if (offerRes.ok) { offerData = await offerRes.json(); break; }
+        for (let attempt = 0; attempt < 3; attempt++) {
+            loader.querySelector('span').textContent =
+                attempt === 0 ? 'Menghubungkan...' : `Menghubungkan (${attempt + 1}/3)...`;
+            try {
+                const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}&timeout=8`);
+                if (offerRes.ok) {
+                    offerData = await offerRes.json();
+                    break;
+                }
+            } catch (e) {}
         }
-        
+
         if (!offerData) throw new Error("HP anak tidak merespons. Pastikan sedang berbagi.");
 
-        loader.querySelector('span').textContent = 'Menghubungkan ke layar...';
+        loader.querySelector('span').textContent = 'Menerima video...';
 
         peerConnection = new RTCPeerConnection({
             iceServers: [
@@ -230,8 +231,8 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         peerConnection.ontrack = (event) => {
             if (videoEl.srcObject !== event.streams[0]) {
                 videoTrackReceived = true;
-                clearTimeout(watchdog); // Video masuk, matikan watchdog
-                
+                clearTimeout(watchdog);
+
                 videoEl.srcObject = event.streams[0];
                 videoEl.muted = true;
                 videoEl.play().then(() => {
@@ -255,9 +256,8 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 });
             }
         };
-        
+
         peerConnection.oniceconnectionstatechange = () => {
-            console.log("ICE State:", peerConnection?.iceConnectionState);
             if (peerConnection?.iceConnectionState === 'failed') {
                 clearTimeout(watchdog);
                 loader.style.display = 'none';
@@ -266,7 +266,9 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             }
         };
 
-        await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: offerData.sdp }));
+        await peerConnection.setRemoteDescription(
+            new RTCSessionDescription({ type: 'offer', sdp: offerData.sdp })
+        );
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
@@ -284,23 +286,39 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     }
 }
 
+/* ========== ICE POLLING (ADAPTIF) ========== */
 function startIcePolling(deviceId) {
-    if (pollInterval) clearInterval(pollInterval);
-    // Polling ICE 1000ms
-    pollInterval = setInterval(async () => {
+    if (icePollTimer) clearInterval(icePollTimer);
+
+    const pollOnce = async () => {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
         try {
-            const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}?role=parent`);
+            const res = await fetch(
+                `${API_BASE}/api/signaling/ice/${deviceId}?role=parent&timeout=2`
+            );
             if (res.ok) {
                 const data = await res.json();
-                data.candidates.forEach(c => peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(() => {}));
+                data.candidates.forEach(c =>
+                    peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(() => {})
+                );
             }
         } catch {}
-    }, 1000); 
+    };
+
+    // 200ms selama 15 detik pertama (fase koneksi awal)
+    icePollTimer = setInterval(pollOnce, 200);
+
+    // Setelah 15 detik, turunkan ke 2000ms (sudah connected biasanya)
+    setTimeout(() => {
+        if (icePollTimer) {
+            clearInterval(icePollTimer);
+            icePollTimer = setInterval(pollOnce, 2000);
+        }
+    }, 15000);
 }
 
 function stopViewing(silent = false) {
-    if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+    if (icePollTimer) { clearInterval(icePollTimer); icePollTimer = null; }
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
     const videoEl = document.getElementById('remote-video');
     if (videoEl) { videoEl.pause(); videoEl.srcObject = null; }
@@ -309,7 +327,7 @@ function stopViewing(silent = false) {
     if (!silent) loadDevices(false);
 }
 
-/* ========== GANTI SOURCE (LAYAR/KAMERA) ========== */
+/* ========== SWITCH SOURCE ========== */
 async function switchSource(mode) {
     if (!currentDeviceId || switching) return;
     if (mode === currentSource) return;
@@ -321,7 +339,7 @@ async function switchSource(mode) {
 
     switching = true;
     document.querySelectorAll('.source-btn').forEach(b => b.disabled = true);
-    
+
     try {
         setActiveSourceButton(mode);
         currentSource = mode;
@@ -330,15 +348,14 @@ async function switchSource(mode) {
         loader.style.display = 'flex';
         loader.querySelector('span').textContent = `Beralih ke ${label}...`;
 
-        // Kirim perintah ke Android
         await fetch(`${API_BASE}/api/signaling/command/${devId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ command: mode })
         });
 
-        // Beri waktu Android untuk melepas hardware lama & membuat koneksi baru (1.5 detik)
-        await new Promise(r => setTimeout(r, 1500));
+        // Beri waktu Android: 500ms command polling + 600ms hardware release + buffer
+        await new Promise(r => setTimeout(r, 1400));
 
         stopViewing(true);
         await startViewing(devId, name, true, mode);
@@ -355,7 +372,7 @@ document.querySelectorAll('.source-btn').forEach(btn => {
     btn.onclick = () => switchSource(btn.dataset.source);
 });
 
-/* ========== BINDINGS & INIT ========== */
+/* ========== BINDINGS ========== */
 document.getElementById('btn-back').onclick = () => stopViewing();
 document.getElementById('btn-stop').onclick = () => stopViewing();
 document.getElementById('btn-refresh').onclick = () => {
@@ -364,13 +381,9 @@ document.getElementById('btn-refresh').onclick = () => {
 };
 document.getElementById('btn-pair-new').onclick = () => tg.close();
 
-// Load awal
+/* ========== INIT ========== */
 loadDevices();
-
-// Auto-refresh daftar perangkat setiap 15 detik JIKA sedang tidak melihat video
 setInterval(() => {
     const viewerHidden = document.getElementById('viewer-view').classList.contains('hidden');
-    if (viewerHidden) {
-        loadDevices(false);
-    }
+    if (viewerHidden) loadDevices(false);
 }, 15000);
