@@ -179,12 +179,13 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
     let videoTrackReceived = false;
 
+    // ✅ PERBAIKAN: Turunkan timeout menjadi 10 detik khusus untuk HP
     const watchdog = setTimeout(() => {
         if (!videoTrackReceived && peerConnection) {
-            toast('Video timeout. Jaringan memblokir koneksi.', 'error');
+            toast('Koneksi lambat. Coba matikan Wi-Fi/Data sejenak.', 'error');
             stopViewing();
         }
-    }, 15000); 
+    }, 10000); 
 
     try {
         if (!skipReset) {
@@ -211,7 +212,9 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             iceServers: [
                 { urls: "stun:stun.l.google.com:19302" },
                 { urls: "stun:stun1.l.google.com:19302" },
-                { urls: "stun:stun.twilio.com:3478" },
+                { urls: "stun:stun2.l.google.com:19302" },
+                { urls: "stun:stun3.l.google.com:19302" },
+                { urls: "stun:stun4.l.google.com:19302" },
                 {
                     urls: "turn:global.relay.metered.ca:80",
                     username: "49e044d156579e73db8bc010",
@@ -222,7 +225,10 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                     username: "49e044d156579e73db8bc010",
                     credential: "n6/eFZoSEq6DWzEV"
                 }
-            ]
+            ],
+            // ✅ Optimasi Decoder untuk Mobile
+            rtcpMuxPolicy: "require",
+            bundlePolicy: "max-bundle"
         });
 
         peerConnection.ontrack = (event) => {
