@@ -1,4 +1,4 @@
-const API_BASE = "https://vynora-remote.vercel.app"; // GANTI DENGAN URL VERCEL ANDA
+const API_BASE = "https://vynora-shadow.vercel.app"; // GANTI DENGAN URL VERCEL ANDA
 const tg = window.Telegram.WebApp;
 tg.expand(); // Memperluas mini app ke layar penuh
 
