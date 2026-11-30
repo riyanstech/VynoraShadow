@@ -50,6 +50,8 @@ async function deleteDevice(deviceId) {
     } catch (err) { tg.showAlert("Terjadi kesalahan jaringan."); }
 }
 
+// Ganti HANYA fungsi startViewing di file app.js Anda dengan ini:
+
 async function startViewing(deviceId) {
     stopViewing(); 
 
@@ -64,10 +66,12 @@ async function startViewing(deviceId) {
     videoEl.load(); 
 
     try {
+        // 1. Minta HP Anak untuk mereset sesi (membuat Offer baru)
         await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`, { method: 'POST' });
 
         let offerData = null;
-        for (let i = 0; i < 15; i++) { // Tunggu maksimal 15 detik
+        // 2. Tunggu maksimal 30 detik (30 kali percobaan, 1 detik sekali)
+        for (let i = 0; i < 30; i++) { 
             await new Promise(r => setTimeout(r, 1000));
             const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
             if (offerRes.ok) {
@@ -77,7 +81,7 @@ async function startViewing(deviceId) {
         }
 
         if (!offerData) {
-            throw new Error("HP Anak tidak merespons. Pastikan HP Anak masih membuka aplikasi dan sedang berbagi.");
+            throw new Error("HP Anak tidak merespons tepat waktu. Pastikan aplikasi Vynora masih terbuka dan HP terhubung internet.");
         }
 
         document.getElementById('video-loader').innerText = "Menghubungkan ke layar...";
@@ -89,7 +93,6 @@ async function startViewing(deviceId) {
             ] 
         });
 
-        // Handler saat Video Track diterima
         peerConnection.ontrack = (event) => {
             console.log("Menerima stream video dari Android!");
             if (videoEl.srcObject !== event.streams[0]) {
