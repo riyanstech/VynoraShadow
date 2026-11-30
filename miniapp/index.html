@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Vynora Dashboard</title>
+    <!-- Telegram WebApp SDK -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Halaman Dashboard -->
+    <div id="dashboard-view">
+        <h2>Perangkat Saya</h2>
+        <div id="device-list" class="device-grid">
+            <!-- Device Card akan di-render via JS -->
+        </div>
+    </div>
+
+    <!-- Halaman Live Viewer -->
+    <div id="viewer-view" class="hidden">
+        <div class="video-container">
+            <video id="remote-video" autoplay playsinline></video>
+            <div id="video-loader" class="overlay">Menghubungkan...</div>
+        </div>
+        <div class="controls">
+            <button id="btn-back" class="btn secondary">Kembali</button>
+            <button id="btn-stop" class="btn danger">Hentikan Sesi</button>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
