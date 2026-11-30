@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/index.py",
+      "use": "@vercel/python"
+    },
+    {
+      "src": "miniapp/**",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "device-web/**",
+      "use": "@vercel/static"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "api/index.py"
+    },
+    {
+      "src": "/device/(.*)",
+      "dest": "device-web/$1"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "miniapp/$1"
+    }
+  ]
+}
