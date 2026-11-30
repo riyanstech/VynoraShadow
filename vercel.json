@@ -6,11 +6,11 @@
       "use": "@vercel/python"
     },
     {
-      "src": "miniapp/**",
+      "src": "device-web/**",
       "use": "@vercel/static"
     },
     {
-      "src": "device-web/**",
+      "src": "miniapp/**",
       "use": "@vercel/static"
     }
   ],
@@ -20,12 +20,16 @@
       "dest": "api/index.py"
     },
     {
+      "src": "/device",
+      "dest": "device-web/index.html"
+    },
+    {
       "src": "/device/(.*)",
       "dest": "device-web/$1"
     },
     {
       "src": "/(.*)",
-      "dest": "miniapp/$1"
+      "dest": "miniapp/index.html"
     }
   ]
 }
