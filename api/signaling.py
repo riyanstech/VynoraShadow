@@ -12,37 +12,55 @@ class OfferRequest(BaseModel):
 class IceRequest(BaseModel):
     device_id: str
     candidate: dict
-    role: str # 'parent' atau 'child'
+    role: str
+
+@router.post("/api/signaling/reset/{device_id}")
+async def reset_session(device_id: str):
+    """
+    Dipanggil Orang Tua saat membuka Mini App.
+    Menghapus semua sisa sesi lama (Offer, Answer, ICE) agar bersih total.
+    """
+    await redis.setex(f"signal:{device_id}:reset", 60, "1")
+    await redis.delete(f"signal:{device_id}:offer") # HAPUS OFFER LAMA (KUNCI UTAMA)
+    await redis.delete(f"signal:{device_id}:answer")
+    await redis.delete(f"signal:{device_id}:ice_parent")
+    await redis.delete(f"signal:{device_id}:ice_child")
+    return {"status": "reset_requested"}
+
+@router.get("/api/signaling/reset/{device_id}")
+async def check_reset(device_id: str):
+    """Dicek oleh HP Anak. Jika True, HP Anak wajib buat WebRTC baru."""
+    is_reset = await redis.get(f"signal:{device_id}:reset")
+    if is_reset:
+        await redis.delete(f"signal:{device_id}:reset")
+        return {"reset": True}
+    return {"reset": False}
 
 @router.post("/api/signaling/offer")
 async def submit_offer(req: OfferRequest):
-    """HP Anak mengirim SDP Offer"""
-    # BERSIHKAN SINYAL LAMA SEBELUM MEMULAI SESI BARU
+    """HP Anak mengirim SDP Offer baru"""
     await redis.delete(f"signal:{req.device_id}:answer")
     await redis.delete(f"signal:{req.device_id}:ice_parent")
     await redis.delete(f"signal:{req.device_id}:ice_child")
     
-    # Simpan offer baru
     await redis.setex(f"signal:{req.device_id}:offer", 300, req.sdp)
     return {"status": "ok"}
 
 @router.get("/api/signaling/offer")
 async def get_offer(device_id: str):
-    """Mini App (Orang Tua) mengambil SDP Offer dari HP Anak"""
+    """Mini App mengambil SDP Offer. Akan error 404 jika HP Anak belum buat offer baru."""
     offer = await redis.get(f"signal:{device_id}:offer")
     if not offer:
-        raise HTTPException(status_code=404, detail="Offer belum tersedia")
+        raise HTTPException(status_code=404, detail="Menunggu HP Anak membuat koneksi baru...")
     return {"sdp": offer}
 
 @router.post("/api/signaling/answer")
 async def submit_answer(req: OfferRequest):
-    """Mini App (Orang Tua) mengirim SDP Answer ke HP Anak"""
     await redis.setex(f"signal:{req.device_id}:answer", 300, req.sdp)
     return {"status": "ok"}
 
 @router.get("/api/signaling/answer")
 async def get_answer(device_id: str):
-    """Dipanggil oleh HP Anak untuk mengecek jawaban dari Orang Tua"""
     answer = await redis.get(f"signal:{device_id}:answer")
     if answer:
         await redis.delete(f"signal:{device_id}:answer")
@@ -51,7 +69,6 @@ async def get_answer(device_id: str):
 
 @router.post("/api/signaling/ice")
 async def submit_ice(req: IceRequest):
-    """Menyimpan ICE Candidate berdasarkan role (parent/child)"""
     list_key = f"signal:{req.device_id}:ice_{req.role}"
     await redis.lpush(list_key, json.dumps(req.candidate))
     await redis.expire(list_key, 300)
@@ -59,10 +76,6 @@ async def submit_ice(req: IceRequest):
 
 @router.get("/api/signaling/ice/{device_id}")
 async def get_ice_candidates(device_id: str, role: str):
-    """
-    Mengambil ICE Candidate. 
-    Jika role=parent, maka ambil milik child. Jika role=child, ambil milik parent.
-    """
     opposite_role = "child" if role == "parent" else "parent"
     list_key = f"signal:{device_id}:ice_{opposite_role}"
     
