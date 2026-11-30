@@ -1,15 +1,20 @@
 import io
 import qrcode
-import requests
+import httpx  # Ganti requests dengan httpx
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from telegram.ext import ContextTypes
 from config.settings import settings
+import logging
 
+logger = logging.getLogger(__name__)
 API_BASE_URL = settings.BASE_URL
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Ubah URL Mini App ke root "/" karena routing sudah kita perbaiki
+    miniapp_url = API_BASE_URL 
+    
     keyboard = [
-        [InlineKeyboardButton("📱 Buka Dashboard", web_app=WebAppInfo(url=f"{API_BASE_URL}/miniapp"))],
+        [InlineKeyboardButton("📱 Buka Dashboard", web_app=WebAppInfo(url=miniapp_url))],
         [InlineKeyboardButton("➕ Pairing Perangkat Baru", callback_data="pair_new")],
         [InlineKeyboardButton("ℹ️ Bantuan", callback_data="help")]
     ]
@@ -22,13 +27,18 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await query.answer() # Wajib untuk menghentikan loading di tombol Telegram
     
     if query.data == "pair_new":
         parent_id = str(query.from_user.id)
+        
+        # Beri tahu user bahwa proses sedang berjalan
+        msg = await query.message.reply_text("⏳ Sedang membuat QR Code...")
+        
         try:
-            res = requests.post(f"{API_BASE_URL}/api/pair/create", json={"parent_id": parent_id})
-            data = res.json()
+            async with httpx.AsyncClient() as client:
+                res = await client.post(f"{API_BASE_URL}/api/pair/create", json={"parent_id": parent_id})
+                data = res.json()
             
             if data.get("status") == "success":
                 pairing_url = data["url"]
@@ -41,11 +51,26 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 img.save(bio, format="PNG")
                 bio.seek(0)
                 
+                # Hapus pesan loading
+                await msg.delete()
+                
                 await query.message.reply_photo(
                     photo=bio, 
                     caption=f"Pindai QR Code ini menggunakan HP Anak Anda.\n\nLink manual: {pairing_url}\n\nToken berlaku 10 menit."
                 )
             else:
-                await query.message.reply_text("Gagal membuat token.")
+                await msg.edit_text("❌ Gagal membuat token. Pastikan URL Vercel benar.")
         except Exception as e:
-            await query.message.reply_text(f"Kesalahan: {str(e)}")
+            logger.error(f"Error pairing: {e}")
+            await msg.edit_text(f"❌ Terjadi kesalahan sistem: {str(e)}")
+
+    elif query.data == "help":
+        help_text = (
+            "**Panduan Vynora Remote:**\n\n"
+            "1. Klik 'Pairing Perangkat Baru'.\n"
+            "2. Scan QR Code yang muncul dengan HP Anak.\n"
+            "3. Di HP Anak, klik 'Setujui' dan 'Mulai Berbagi Layar'.\n"
+            "4. Buka Dashboard untuk melihat layar.\n\n"
+            "*Catatan: HP Anak harus menggunakan browser yang mendukung Screen Capture (seperti Kiwi Browser).*"
+        )
+        await query.message.reply_text(help_text, parse_mode="Markdown")
