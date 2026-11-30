@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Vynora - Device Connect</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- State 1: Loading -->
+        <div id="state-loading" class="state active">
+            <div class="spinner"></div>
+            <p>Memvalidasi tautan...</p>
+        </div>
+
+        <!-- State 2: Pairing Request -->
+        <div id="state-pairing" class="state">
+            <div class="icon">🔗</div>
+            <h2>Permintaan Pairing</h2>
+            <p><strong id="parent-identity">Orang Tua</strong> ingin menghubungkan perangkat ini.</p>
+            <button id="btn-approve" class="btn primary">Setujui & Hubungkan</button>
+            <button id="btn-reject" class="btn secondary">Tolak</button>
+        </div>
+
+        <!-- State 3: Dashboard (Connected) -->
+        <div id="state-dashboard" class="state">
+            <div class="status-badge" id="connection-status">Terhubung</div>
+            <h2>Perangkat Siap</h2>
+            <p>Perangkat ini terhubung ke akun orang tua.</p>
+            
+            <div class="warning-box" id="compat-warning" style="display: none;">
+                <strong>⚠️ Browser Tidak Didukung</strong><br>
+                Browser ini tidak mendukung fitur berbagi layar. Harap gunakan <b>Kiwi Browser</b> atau browser yang mendukung API Screen Capture.
+            </div>
+
+            <div id="sharing-controls">
+                <button id="btn-start-share" class="btn primary">Mulai Berbagi Layar</button>
+                <button id="btn-stop-share" class="btn danger" style="display: none;">Hentikan Berbagi</button>
+            </div>
+            
+            <div class="indicator" id="sharing-indicator" style="display: none;">
+                🔴 Layar Anda Sedang Dibagikan
+            </div>
+        </div>
+        
+        <!-- State 4: Error -->
+        <div id="state-error" class="state">
+            <div class="icon">❌</div>
+            <h2>Terjadi Kesalahan</h2>
+            <p id="error-message">Token tidak valid atau sudah kedaluwarsa.</p>
+        </div>
+    </div>
+    <script src="app.js"></script>
+</body>
+</html>
