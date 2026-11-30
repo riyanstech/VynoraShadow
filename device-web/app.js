@@ -28,6 +28,27 @@ function showState(stateName) {
     states[stateName].classList.add('active');
 }
 
+// Fungsi untuk update status ke Backend
+async function updateStatus(status) {
+    if (!deviceId) return;
+    try {
+        await fetch(`${API_BASE}/api/devices/status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_id: deviceId, status: status })
+        });
+    } catch (e) {
+        console.log("Gagal update status", e);
+    }
+}
+
+// Tangani saat browser ditutup (HP Anak menutup Chrome)
+window.addEventListener('beforeunload', () => {
+    if (localStream) {
+        updateStatus('offline');
+    }
+});
+
 // 1. Inisialisasi saat halaman dimuat
 window.onload = async () => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -87,22 +108,18 @@ btnApprove.onclick = async () => {
 async function startSharing(type) {
     try {
         if (type === 'screen') {
-            // displaySurface: "monitor" memaksa browser untuk menawarkan seluruh layar
             localStream = await navigator.mediaDevices.getDisplayMedia({
-                video: { 
-                    displaySurface: "monitor",
-                    cursor: "always" 
-                },
+                video: { displaySurface: "monitor", cursor: "always" },
                 audio: false
             });
         } else if (type === 'cam_front') {
             localStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: "user" }, // Kamera depan
+                video: { facingMode: "user" },
                 audio: false
             });
         } else if (type === 'cam_back') {
             localStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: "environment" }, // Kamera belakang
+                video: { facingMode: "environment" },
                 audio: false
             });
         }
@@ -114,7 +131,9 @@ async function startSharing(type) {
         statusBadge.innerText = "Sedang Berbagi";
         statusBadge.classList.add('sharing');
 
-        // Jika user menghentikan share dari notifikasi OS (khusus screen share)
+        // Beritahu server bahwa perangkat ONLINE
+        await updateStatus('online');
+
         if (type === 'screen') {
             localStream.getVideoTracks()[0].onended = stopSharing;
         }
@@ -139,7 +158,7 @@ btnShareCamFront.onclick = () => startSharing('cam_front');
 btnShareCamBack.onclick = () => startSharing('cam_back');
 
 // 4. Hentikan Berbagi
-function stopSharing() {
+async function stopSharing() {
     if (localStream) {
         localStream.getTracks().forEach(track => track.stop());
         localStream = null;
@@ -158,6 +177,9 @@ function stopSharing() {
     sharingIndicator.style.display = 'none';
     statusBadge.innerText = "Terhubung";
     statusBadge.classList.remove('sharing');
+
+    // Beritahu server bahwa perangkat OFFLINE
+    await updateStatus('offline');
 }
 
 btnStopShare.onclick = stopSharing;
@@ -172,7 +194,6 @@ async function initWebRTC() {
         peerConnection.addTrack(track, localStream);
     });
 
-    // Kirim ICE Candidate ke Backend (sebagai 'child')
     peerConnection.onicecandidate = (event) => {
         if (event.candidate) {
             fetch(`${API_BASE}/api/signaling/ice`, {
@@ -199,7 +220,7 @@ async function initWebRTC() {
     pollForAnswer();
 }
 
-// 6. Polling Menerima Jawaban (Answer) dan Sinyal ICE dari Orang Tua
+// 6. Polling Menerima Jawaban (Answer)
 async function pollForAnswer() {
     if (!peerConnection || peerConnection.signalingState === "closed") return;
 
@@ -210,8 +231,6 @@ async function pollForAnswer() {
             if (data.sdp) {
                 const remoteDesc = new RTCSessionDescription({ type: 'answer', sdp: data.sdp });
                 await peerConnection.setRemoteDescription(remoteDesc);
-                
-                // Setelah dapat answer, mulai ambil ICE Candidate dari Parent
                 startIcePolling();
                 return; 
             }
@@ -223,7 +242,7 @@ async function pollForAnswer() {
     setTimeout(pollForAnswer, 2000);
 }
 
-// 7. Polling ICE Candidates dari Orang Tua (WAJIB ADA AGAR KONEK)
+// 7. Polling ICE Candidates dari Orang Tua
 function startIcePolling() {
     if (icePollInterval) clearInterval(icePollInterval);
 
