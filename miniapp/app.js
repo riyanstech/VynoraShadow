@@ -31,17 +31,43 @@ async function loadDevices() {
         data.devices.forEach(device => {
             const card = document.createElement('div');
             card.className = 'device-card';
+            // Menambahkan tombol Hapus dengan styling bawaan
             card.innerHTML = `
                 <div class="device-info">
                     <h3>${device.device_name}</h3>
                     <p><span class="status-dot ${device.status}"></span> ${device.status.toUpperCase()}</p>
                 </div>
-                <button class="btn primary" onclick="startViewing('${device.device_id}')">Lihat Layar</button>
+                <div style="display: flex; gap: 8px;">
+                    <button class="btn primary" onclick="startViewing('${device.device_id}')">Lihat</button>
+                    <button class="btn danger" onclick="deleteDevice('${device.device_id}')">Hapus</button>
+                </div>
             `;
             listEl.appendChild(card);
         });
     } catch (err) {
         tg.showAlert(err.message);
+    }
+}
+
+// --- FUNGSI HAPUS PERANGKAT ---
+async function deleteDevice(deviceId) {
+    if (!confirm("Apakah Anda yakin ingin menghapus perangkat ini?")) return;
+    
+    try {
+        const res = await fetch(`${API_BASE}/api/devices/${deviceId}`, {
+            method: 'DELETE',
+            headers: getHeaders()
+        });
+        
+        if (res.ok) {
+            // Muat ulang daftar perangkat setelah dihapus
+            loadDevices();
+        } else {
+            const data = await res.json();
+            tg.showAlert(data.detail || "Gagal menghapus perangkat");
+        }
+    } catch (err) {
+        tg.showAlert("Terjadi kesalahan jaringan.");
     }
 }
 
@@ -54,28 +80,23 @@ async function startViewing(deviceId) {
     document.getElementById('video-loader').innerText = "Menunggu sinyal dari HP Anak...";
 
     try {
-        // A. Ambil SDP Offer dari HP Anak
         const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
         if (!offerRes.ok) throw new Error("HP Anak belum memulai siaran. Minta mereka klik tombol Bagikan.");
         
         const offerData = await offerRes.json();
 
-        // B. Setup RTCPeerConnection
         peerConnection = new RTCPeerConnection({
             iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
         });
 
-        // C. Tangkap Video Stream
         peerConnection.ontrack = (event) => {
             const videoEl = document.getElementById('remote-video');
             videoEl.srcObject = event.streams[0];
-            // Set muted untuk mencegah kebijakan autoplay browser memblokir video
             videoEl.muted = true;
             videoEl.play().catch(e => console.log("Autoplay error:", e));
             document.getElementById('video-loader').style.display = 'none';
         };
 
-        // D. Kirim ICE Candidate Orang Tua ke Backend (sebagai 'parent')
         peerConnection.onicecandidate = (event) => {
             if (event.candidate) {
                 fetch(`${API_BASE}/api/signaling/ice`, {
@@ -90,19 +111,16 @@ async function startViewing(deviceId) {
             }
         };
 
-        // E. Proses Offer dan Buat Answer
         await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: offerData.sdp }));
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
-        // F. Kirim Answer ke Backend
         await fetch(`${API_BASE}/api/signaling/answer`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ device_id: deviceId, sdp: answer.sdp })
         });
 
-        // G. Mulai Polling untuk mengambil ICE Candidate dari HP Anak
         startIcePolling(deviceId);
 
     } catch (err) {
@@ -119,7 +137,6 @@ function startIcePolling(deviceId) {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
 
         try {
-            // Mengambil ICE dengan role 'parent'
             const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}?role=parent`);
             if (res.ok) {
                 const data = await res.json();
