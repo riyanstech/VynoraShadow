@@ -7,10 +7,7 @@ let currentDeviceId = null;
 let pollInterval = null;
 
 function getHeaders() {
-    return {
-        'Content-Type': 'application/json',
-        'X-Telegram-Init-Data': tg.initData 
-    };
+    return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
 }
 
 // --- 1. FETCH DEVICES ---
@@ -18,7 +15,6 @@ async function loadDevices() {
     try {
         const res = await fetch(`${API_BASE}/api/devices`, { headers: getHeaders() });
         if (!res.ok) throw new Error("Gagal memuat perangkat");
-        
         const data = await res.json();
         const listEl = document.getElementById('device-list');
         listEl.innerHTML = '';
@@ -43,57 +39,55 @@ async function loadDevices() {
             `;
             listEl.appendChild(card);
         });
-    } catch (err) {
-        tg.showAlert(err.message);
-    }
+    } catch (err) { tg.showAlert(err.message); }
 }
 
-// --- FUNGSI HAPUS PERANGKAT ---
 async function deleteDevice(deviceId) {
-    if (!confirm("Apakah Anda yakin ingin menghapus perangkat ini?")) return;
-    
+    if (!confirm("Hapus perangkat ini?")) return;
     try {
-        const res = await fetch(`${API_BASE}/api/devices/${deviceId}`, {
-            method: 'DELETE',
-            headers: getHeaders()
-        });
-        
-        if (res.ok) {
-            loadDevices();
-        } else {
-            const data = await res.json();
-            tg.showAlert(data.detail || "Gagal menghapus perangkat");
-        }
-    } catch (err) {
-        tg.showAlert("Terjadi kesalahan jaringan.");
-    }
+        const res = await fetch(`${API_BASE}/api/devices/${deviceId}`, { method: 'DELETE', headers: getHeaders() });
+        if (res.ok) loadDevices();
+        else { const data = await res.json(); tg.showAlert(data.detail || "Gagal"); }
+    } catch (err) { tg.showAlert("Terjadi kesalahan jaringan."); }
 }
 
-// --- 2. MULAI LIHAT LAYAR (WebRTC Parent Side) ---
+// --- 2. MULAI LIHAT LAYAR (DENGAN FORCE RESET) ---
 async function startViewing(deviceId) {
-    // Hentikan sesi lama jika ada (PENTING UNTUK SESI KEDUA)
-    stopViewing();
+    stopViewing(); // Bersihkan sisa memori browser
 
     currentDeviceId = deviceId;
     document.getElementById('dashboard-view').classList.add('hidden');
     document.getElementById('viewer-view').classList.remove('hidden');
     document.getElementById('video-loader').style.display = 'flex';
-    document.getElementById('video-loader').innerText = "Menunggu sinyal dari HP Anak...";
+    document.getElementById('video-loader').innerText = "Menyegarkan koneksi...";
 
     const videoEl = document.getElementById('remote-video');
-    // RESET TOTAL ELEMEN VIDEO AGAR TIDAK BLANK HITAM
     videoEl.srcObject = null;
-    videoEl.load();
+    videoEl.load(); // Reset total elemen video
 
     try {
-        const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
-        if (!offerRes.ok) throw new Error("HP Anak belum memulai siaran. Minta mereka klik tombol Bagikan.");
-        
-        const offerData = await offerRes.json();
+        // 1. KIRIM PERINTAH RESET (Hapus Offer lama di database)
+        await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`, { method: 'POST' });
 
-        peerConnection = new RTCPeerConnection({
-            iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-        });
+        // 2. TUNGGU HP ANAK MEMBUAT OFFER BARU (Polling maksimal 10 detik)
+        let offerData = null;
+        for (let i = 0; i < 10; i++) {
+            await new Promise(r => setTimeout(r, 1000)); // Jeda 1 detik
+            const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
+            if (offerRes.ok) {
+                offerData = await offerRes.json();
+                break; // Offer baru ketemu, keluar dari loop
+            }
+        }
+
+        if (!offerData) {
+            throw new Error("HP Anak tidak merespons. Pastikan HP Anak masih membuka halaman dan sedang berbagi.");
+        }
+
+        document.getElementById('video-loader').innerText = "Menghubungkan ke layar...";
+
+        // 3. BUAT KONEKSI WEBRTC BARU
+        peerConnection = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
 
         peerConnection.ontrack = (event) => {
             videoEl.srcObject = event.streams[0];
@@ -107,11 +101,7 @@ async function startViewing(deviceId) {
                 fetch(`${API_BASE}/api/signaling/ice`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        device_id: deviceId, 
-                        candidate: event.candidate,
-                        role: 'parent'
-                    })
+                    body: JSON.stringify({ device_id: deviceId, candidate: event.candidate, role: 'parent' })
                 });
             }
         };
@@ -137,42 +127,26 @@ async function startViewing(deviceId) {
 // --- 3. POLLING ICE CANDIDATES ---
 function startIcePolling(deviceId) {
     if (pollInterval) clearInterval(pollInterval);
-    
     pollInterval = setInterval(async () => {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
-
         try {
             const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}?role=parent`);
             if (res.ok) {
                 const data = await res.json();
                 data.candidates.forEach(candidate => {
-                    peerConnection.addIceCandidate(new RTCIceCandidate(candidate))
-                        .catch(e => console.log("Error add ICE:", e));
+                    peerConnection.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.log(e));
                 });
             }
-        } catch (e) {
-            console.log("Polling ICE error", e);
-        }
+        } catch (e) { console.log("Polling ICE error", e); }
     }, 2000); 
 }
 
 // --- 4. HENTIKAN SESI ---
 function stopViewing() {
-    if (pollInterval) {
-        clearInterval(pollInterval);
-        pollInterval = null;
-    }
-    if (peerConnection) {
-        peerConnection.close();
-        peerConnection = null;
-    }
-    
+    if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+    if (peerConnection) { peerConnection.close(); peerConnection = null; }
     const videoEl = document.getElementById('remote-video');
-    if (videoEl) {
-        videoEl.pause();
-        videoEl.srcObject = null;
-    }
-
+    if (videoEl) { videoEl.pause(); videoEl.srcObject = null; }
     document.getElementById('viewer-view').classList.add('hidden');
     document.getElementById('dashboard-view').classList.remove('hidden');
 }
