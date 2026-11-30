@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Vynora - Device Connect</title>
     <link rel="stylesheet" href="/device-web/style.css">
-
 </head>
 <body>
     <div class="container">
@@ -32,16 +31,18 @@
             
             <div class="warning-box" id="compat-warning" style="display: none;">
                 <strong>⚠️ Browser Tidak Didukung</strong><br>
-                Browser ini tidak mendukung fitur berbagi layar. Harap gunakan <b>Kiwi Browser</b> atau browser yang mendukung API Screen Capture.
+                Browser ini tidak mendukung fitur yang dibutuhkan.
             </div>
 
             <div id="sharing-controls">
-                <button id="btn-start-share" class="btn primary">Mulai Berbagi Layar</button>
+                <button id="btn-share-screen" class="btn primary" style="margin-bottom: 8px;">Bagikan Seluruh Layar</button>
+                <button id="btn-share-cam-front" class="btn secondary" style="margin-bottom: 8px;">Bagikan Kamera Depan</button>
+                <button id="btn-share-cam-back" class="btn secondary" style="margin-bottom: 8px;">Bagikan Kamera Belakang</button>
                 <button id="btn-stop-share" class="btn danger" style="display: none;">Hentikan Berbagi</button>
             </div>
             
             <div class="indicator" id="sharing-indicator" style="display: none;">
-                🔴 Layar Anda Sedang Dibagikan
+                🔴 Sedang Berbagi Media
             </div>
         </div>
         
