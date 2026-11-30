@@ -1,16 +1,15 @@
-const API_BASE = "https://vynora-shadow.vercel.app"; // GANTI DENGAN URL VERCEL ANDA
+const API_BASE = "https://vynora-shadow.vercel.app"; // Pastikan URL ini benar
 const tg = window.Telegram.WebApp;
-tg.expand(); // Memperluas mini app ke layar penuh
+tg.expand();
 
 let peerConnection = null;
 let currentDeviceId = null;
 let pollInterval = null;
 
-// --- UTILS ---
 function getHeaders() {
     return {
         'Content-Type': 'application/json',
-        'X-Telegram-Init-Data': tg.initData // Kirim data validasi ke backend
+        'X-Telegram-Init-Data': tg.initData 
     };
 }
 
@@ -57,7 +56,7 @@ async function startViewing(deviceId) {
     try {
         // A. Ambil SDP Offer dari HP Anak
         const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
-        if (!offerRes.ok) throw new Error("HP Anak belum memulai siaran layar. Minta mereka klik 'Mulai Berbagi'.");
+        if (!offerRes.ok) throw new Error("HP Anak belum memulai siaran. Minta mereka klik tombol Bagikan.");
         
         const offerData = await offerRes.json();
 
@@ -70,16 +69,23 @@ async function startViewing(deviceId) {
         peerConnection.ontrack = (event) => {
             const videoEl = document.getElementById('remote-video');
             videoEl.srcObject = event.streams[0];
+            // Set muted untuk mencegah kebijakan autoplay browser memblokir video
+            videoEl.muted = true;
+            videoEl.play().catch(e => console.log("Autoplay error:", e));
             document.getElementById('video-loader').style.display = 'none';
         };
 
-        // D. Kirim ICE Candidate Orang Tua ke Backend
+        // D. Kirim ICE Candidate Orang Tua ke Backend (sebagai 'parent')
         peerConnection.onicecandidate = (event) => {
             if (event.candidate) {
                 fetch(`${API_BASE}/api/signaling/ice`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ device_id: deviceId, candidate: event.candidate })
+                    body: JSON.stringify({ 
+                        device_id: deviceId, 
+                        candidate: event.candidate,
+                        role: 'parent'
+                    })
                 });
             }
         };
@@ -89,7 +95,7 @@ async function startViewing(deviceId) {
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
-        // F. Kirim Answer ke Backend agar dibaca HP Anak
+        // F. Kirim Answer ke Backend
         await fetch(`${API_BASE}/api/signaling/answer`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -113,17 +119,19 @@ function startIcePolling(deviceId) {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
 
         try {
-            const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}`);
+            // Mengambil ICE dengan role 'parent'
+            const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}?role=parent`);
             if (res.ok) {
                 const data = await res.json();
                 data.candidates.forEach(candidate => {
-                    peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+                    peerConnection.addIceCandidate(new RTCIceCandidate(candidate))
+                        .catch(e => console.log("Error add ICE:", e));
                 });
             }
         } catch (e) {
             console.log("Polling ICE error", e);
         }
-    }, 2000); // Cek setiap 2 detik
+    }, 2000); 
 }
 
 // --- 4. HENTIKAN SESI ---
