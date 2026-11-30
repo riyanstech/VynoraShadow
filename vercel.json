@@ -1,24 +1,43 @@
 {
-  "rewrites": [
+  "version": 2,
+  "builds": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index.py"
+      "src": "api/index.py",
+      "use": "@vercel/python"
     },
     {
-      "source": "/device",
-      "destination": "/device-web/index.html"
+      "src": "miniapp/**",
+      "use": "@vercel/static"
     },
     {
-      "source": "/device/(.*)",
-      "destination": "/device-web/$1"
+      "src": "device-web/**",
+      "use": "@vercel/static"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "api/index.py"
     },
     {
-      "source": "/miniapp/(.*)",
-      "destination": "/miniapp/$1"
+      "src": "/device",
+      "dest": "device-web/index.html"
     },
     {
-      "source": "/",
-      "destination": "/miniapp/index.html"
+      "src": "/device/(.*)",
+      "dest": "device-web/$1"
+    },
+    {
+      "src": "/miniapp",
+      "dest": "miniapp/index.html"
+    },
+    {
+      "src": "/miniapp/(.*)",
+      "dest": "miniapp/$1"
+    },
+    {
+      "src": "/",
+      "dest": "miniapp/index.html"
     }
   ]
 }
