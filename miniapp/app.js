@@ -1,4 +1,4 @@
-const API_BASE = "https://vynora-shadow.vercel.app"; // Pastikan URL ini benar
+const API_BASE = "https://vynora-shadow.vercel.app"; 
 const tg = window.Telegram.WebApp;
 tg.expand();
 
@@ -10,7 +10,6 @@ function getHeaders() {
     return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
 }
 
-// --- 1. FETCH DEVICES ---
 async function loadDevices() {
     try {
         const res = await fetch(`${API_BASE}/api/devices`, { headers: getHeaders() });
@@ -51,9 +50,8 @@ async function deleteDevice(deviceId) {
     } catch (err) { tg.showAlert("Terjadi kesalahan jaringan."); }
 }
 
-// --- 2. MULAI LIHAT LAYAR (DENGAN FORCE RESET) ---
 async function startViewing(deviceId) {
-    stopViewing(); // Bersihkan sisa memori browser
+    stopViewing(); 
 
     currentDeviceId = deviceId;
     document.getElementById('dashboard-view').classList.add('hidden');
@@ -63,37 +61,44 @@ async function startViewing(deviceId) {
 
     const videoEl = document.getElementById('remote-video');
     videoEl.srcObject = null;
-    videoEl.load(); // Reset total elemen video
+    videoEl.load(); 
 
     try {
-        // 1. KIRIM PERINTAH RESET (Hapus Offer lama di database)
         await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`, { method: 'POST' });
 
-        // 2. TUNGGU HP ANAK MEMBUAT OFFER BARU (Polling maksimal 10 detik)
         let offerData = null;
-        for (let i = 0; i < 10; i++) {
-            await new Promise(r => setTimeout(r, 1000)); // Jeda 1 detik
+        for (let i = 0; i < 15; i++) { // Tunggu maksimal 15 detik
+            await new Promise(r => setTimeout(r, 1000));
             const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
             if (offerRes.ok) {
                 offerData = await offerRes.json();
-                break; // Offer baru ketemu, keluar dari loop
+                break; 
             }
         }
 
         if (!offerData) {
-            throw new Error("HP Anak tidak merespons. Pastikan HP Anak masih membuka halaman dan sedang berbagi.");
+            throw new Error("HP Anak tidak merespons. Pastikan HP Anak masih membuka aplikasi dan sedang berbagi.");
         }
 
         document.getElementById('video-loader').innerText = "Menghubungkan ke layar...";
 
-        // 3. BUAT KONEKSI WEBRTC BARU
-        peerConnection = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+        peerConnection = new RTCPeerConnection({ 
+            iceServers: [
+                { urls: "stun:stun.l.google.com:19302" },
+                { urls: "stun:stun1.l.google.com:19302" }
+            ] 
+        });
 
+        // Handler saat Video Track diterima
         peerConnection.ontrack = (event) => {
-            videoEl.srcObject = event.streams[0];
-            videoEl.muted = true;
-            videoEl.play().catch(e => console.log("Autoplay error:", e));
-            document.getElementById('video-loader').style.display = 'none';
+            console.log("Menerima stream video dari Android!");
+            if (videoEl.srcObject !== event.streams[0]) {
+                videoEl.srcObject = event.streams[0];
+                videoEl.muted = true;
+                videoEl.play().then(() => {
+                    document.getElementById('video-loader').style.display = 'none';
+                }).catch(e => console.log("Autoplay error:", e));
+            }
         };
 
         peerConnection.onicecandidate = (event) => {
@@ -124,7 +129,6 @@ async function startViewing(deviceId) {
     }
 }
 
-// --- 3. POLLING ICE CANDIDATES ---
 function startIcePolling(deviceId) {
     if (pollInterval) clearInterval(pollInterval);
     pollInterval = setInterval(async () => {
@@ -137,11 +141,10 @@ function startIcePolling(deviceId) {
                     peerConnection.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.log(e));
                 });
             }
-        } catch (e) { console.log("Polling ICE error", e); }
+        } catch (e) { }
     }, 2000); 
 }
 
-// --- 4. HENTIKAN SESI ---
 function stopViewing() {
     if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
@@ -151,9 +154,6 @@ function stopViewing() {
     document.getElementById('dashboard-view').classList.remove('hidden');
 }
 
-// --- EVENT LISTENERS ---
 document.getElementById('btn-back').onclick = stopViewing;
 document.getElementById('btn-stop').onclick = stopViewing;
-
-// Jalankan saat halaman dimuat
 window.onload = loadDevices;
