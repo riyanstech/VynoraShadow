@@ -50,8 +50,6 @@ async function deleteDevice(deviceId) {
     } catch (err) { tg.showAlert("Terjadi kesalahan jaringan."); }
 }
 
-// Ganti HANYA fungsi startViewing di file app.js Anda dengan ini:
-
 async function startViewing(deviceId) {
     stopViewing(); 
 
@@ -70,7 +68,7 @@ async function startViewing(deviceId) {
         await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`, { method: 'POST' });
 
         let offerData = null;
-        // 2. Tunggu maksimal 30 detik (30 kali percobaan, 1 detik sekali)
+        // 2. Tunggu maksimal 30 detik
         for (let i = 0; i < 30; i++) { 
             await new Promise(r => setTimeout(r, 1000));
             const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}`);
@@ -81,15 +79,17 @@ async function startViewing(deviceId) {
         }
 
         if (!offerData) {
-            throw new Error("HP Anak tidak merespons tepat waktu. Pastikan aplikasi Vynora masih terbuka dan HP terhubung internet.");
+            throw new Error("HP Anak tidak merespons. Pastikan aplikasi Vynora masih terbuka.");
         }
 
         document.getElementById('video-loader').innerText = "Menghubungkan ke layar...";
 
+        // PERBAIKAN: Tambahkan TURN Server
         peerConnection = new RTCPeerConnection({ 
             iceServers: [
                 { urls: "stun:stun.l.google.com:19302" },
-                { urls: "stun:stun1.l.google.com:19302" }
+                { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+                { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" }
             ] 
         });
 
@@ -111,6 +111,13 @@ async function startViewing(deviceId) {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ device_id: deviceId, candidate: event.candidate, role: 'parent' })
                 });
+            }
+        };
+
+        peerConnection.oniceconnectionstatechange = () => {
+            console.log("WebRTC State:", peerConnection.iceConnectionState);
+            if (peerConnection.iceConnectionState === "failed") {
+                tg.showAlert("Koneksi Jaringan Gagal. Silakan coba lagi atau ganti jaringan Wi-Fi.");
             }
         };
 
