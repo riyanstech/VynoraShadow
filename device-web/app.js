@@ -1,8 +1,9 @@
-const API_BASE = "https://vynora-shadow.vercel.app"; // GANTI DENGAN URL VERCEL ANDA
+const API_BASE = "https://vynora-shadow.vercel.app"; // Pastikan URL ini benar
 let pairingToken = null;
 let deviceId = null;
 let peerConnection = null;
 let localStream = null;
+let icePollInterval = null;
 
 // Elemen UI
 const states = {
@@ -14,10 +15,12 @@ const states = {
 const parentNameEl = document.getElementById('parent-identity');
 const errorMsgEl = document.getElementById('error-message');
 const btnApprove = document.getElementById('btn-approve');
-const btnStartShare = document.getElementById('btn-start-share');
+const btnShareScreen = document.getElementById('btn-share-screen');
+const btnShareCamFront = document.getElementById('btn-share-cam-front');
+const btnShareCamBack = document.getElementById('btn-share-cam-back');
 const btnStopShare = document.getElementById('btn-stop-share');
+const sharingControls = document.getElementById('sharing-controls');
 const sharingIndicator = document.getElementById('sharing-indicator');
-const compatWarning = document.getElementById('compat-warning');
 const statusBadge = document.getElementById('connection-status');
 
 function showState(stateName) {
@@ -37,7 +40,6 @@ window.onload = async () => {
     }
 
     try {
-        // Validasi token ke backend
         const res = await fetch(`${API_BASE}/api/pair/validate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -45,7 +47,6 @@ window.onload = async () => {
         });
         
         const data = await res.json();
-        
         if (!res.ok) throw new Error(data.detail || "Token tidak valid");
 
         parentNameEl.innerText = `Orang Tua (ID: ${data.parent_id})`;
@@ -60,7 +61,6 @@ window.onload = async () => {
 btnApprove.onclick = async () => {
     showState('loading');
     try {
-        // Dapatkan info browser
         const deviceInfo = {
             name: navigator.userAgent.includes("Android") ? "Android Device" : "Unknown Device",
             browser: navigator.userAgent
@@ -76,13 +76,6 @@ btnApprove.onclick = async () => {
         if (!res.ok) throw new Error(data.detail || "Gagal melakukan pairing");
 
         deviceId = data.device_id;
-        
-        // Cek Kompatibilitas Browser
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-            compatWarning.style.display = 'block';
-            btnStartShare.disabled = true;
-        }
-
         showState('dashboard');
     } catch (err) {
         errorMsgEl.innerText = err.message;
@@ -90,36 +83,60 @@ btnApprove.onclick = async () => {
     }
 };
 
-// 3. Mulai Berbagi Layar (WebRTC)
-btnStartShare.onclick = async () => {
+// 3. FUNGSI BERBAGI MEDIA (Layar / Kamera)
+async function startSharing(type) {
     try {
-        // Minta izin screen sharing (Wajib interaksi user)
-        localStream = await navigator.mediaDevices.getDisplayMedia({
-            video: { cursor: "always" },
-            audio: false
-        });
+        if (type === 'screen') {
+            // displaySurface: "monitor" memaksa browser untuk menawarkan seluruh layar
+            localStream = await navigator.mediaDevices.getDisplayMedia({
+                video: { 
+                    displaySurface: "monitor",
+                    cursor: "always" 
+                },
+                audio: false
+            });
+        } else if (type === 'cam_front') {
+            localStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: "user" }, // Kamera depan
+                audio: false
+            });
+        } else if (type === 'cam_back') {
+            localStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: "environment" }, // Kamera belakang
+                audio: false
+            });
+        }
 
-        // UI berubah
-        btnStartShare.style.display = 'none';
+        // Update UI
+        sharingControls.style.display = 'none';
         btnStopShare.style.display = 'block';
         sharingIndicator.style.display = 'block';
         statusBadge.innerText = "Sedang Berbagi";
         statusBadge.classList.add('sharing');
 
-        // Tangani jika user menghentikan share dari notifikasi OS
-        localStream.getVideoTracks()[0].onended = stopSharing;
+        // Jika user menghentikan share dari notifikasi OS (khusus screen share)
+        if (type === 'screen') {
+            localStream.getVideoTracks()[0].onended = stopSharing;
+        }
 
-        // Inisialisasi WebRTC
         await initWebRTC();
 
     } catch (err) {
         if (err.name === 'NotAllowedError') {
-            alert("Izin berbagi layar ditolak.");
+            alert("Izin ditolak. Harap izinkan akses.");
+        } else if (err.name === 'NotSupportedError') {
+            alert("Perangkat/Browser ini tidak mendukung fitur ini.");
         } else {
             alert("Terjadi kesalahan: " + err.message);
         }
+        console.error("Share error:", err);
     }
-};
+}
+
+// Event Listeners untuk Tombol Share
+btnShareScreen.onclick = () => startSharing('screen');
+btnShareCamFront.onclick = () => startSharing('cam_front');
+btnShareCamBack.onclick = () => startSharing('cam_back');
 
 // 4. Hentikan Berbagi
 function stopSharing() {
@@ -131,8 +148,12 @@ function stopSharing() {
         peerConnection.close();
         peerConnection = null;
     }
+    if (icePollInterval) {
+        clearInterval(icePollInterval);
+        icePollInterval = null;
+    }
     
-    btnStartShare.style.display = 'block';
+    sharingControls.style.display = 'block';
     btnStopShare.style.display = 'none';
     sharingIndicator.style.display = 'none';
     statusBadge.innerText = "Terhubung";
@@ -147,38 +168,38 @@ async function initWebRTC() {
         iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
     });
 
-    // Tambahkan track video dari screen sharing ke koneksi
     localStream.getTracks().forEach(track => {
         peerConnection.addTrack(track, localStream);
     });
 
-    // Kirim ICE Candidate ke Backend saat ditemukan
+    // Kirim ICE Candidate ke Backend (sebagai 'child')
     peerConnection.onicecandidate = (event) => {
         if (event.candidate) {
             fetch(`${API_BASE}/api/signaling/ice`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ device_id: deviceId, candidate: event.candidate })
+                body: JSON.stringify({ 
+                    device_id: deviceId, 
+                    candidate: event.candidate,
+                    role: 'child' 
+                })
             });
         }
     };
 
-    // Buat SDP Offer
     const offer = await peerConnection.createOffer();
     await peerConnection.setLocalDescription(offer);
 
-    // Kirim Offer ke Backend agar dibaca oleh Telegram Mini App (Orang Tua)
     await fetch(`${API_BASE}/api/signaling/offer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ device_id: deviceId, sdp: offer.sdp })
     });
 
-    // Lakukan Polling untuk mencari SDP Answer dari Orang Tua
     pollForAnswer();
 }
 
-// 6. Polling Menerima Jawaban dari Orang Tua
+// 6. Polling Menerima Jawaban (Answer) dan Sinyal ICE dari Orang Tua
 async function pollForAnswer() {
     if (!peerConnection || peerConnection.signalingState === "closed") return;
 
@@ -189,13 +210,37 @@ async function pollForAnswer() {
             if (data.sdp) {
                 const remoteDesc = new RTCSessionDescription({ type: 'answer', sdp: data.sdp });
                 await peerConnection.setRemoteDescription(remoteDesc);
-                return; // Berhenti polling jika sudah dapat jawaban
+                
+                // Setelah dapat answer, mulai ambil ICE Candidate dari Parent
+                startIcePolling();
+                return; 
             }
         }
     } catch (e) {
         console.log("Menunggu jawaban...");
     }
     
-    // Ulangi polling setiap 2 detik jika belum terhubung
     setTimeout(pollForAnswer, 2000);
-                      }
+}
+
+// 7. Polling ICE Candidates dari Orang Tua (WAJIB ADA AGAR KONEK)
+function startIcePolling() {
+    if (icePollInterval) clearInterval(icePollInterval);
+
+    icePollInterval = setInterval(async () => {
+        if (!peerConnection || peerConnection.connectionState === "closed") return;
+
+        try {
+            const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}?role=child`);
+            if (res.ok) {
+                const data = await res.json();
+                data.candidates.forEach(candidate => {
+                    peerConnection.addIceCandidate(new RTCIceCandidate(candidate))
+                        .catch(e => console.log("Error add ICE:", e));
+                });
+            }
+        } catch (e) {
+            console.log("Polling ICE error", e);
+        }
+    }, 2000);
+}
