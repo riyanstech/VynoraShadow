@@ -1,13 +1,13 @@
+# api/index.py
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from api import pair, signaling, devices
+from api import pair, signaling, devices, webhook # Import webhook
 
 app = FastAPI()
 
-# Izinkan akses dari frontend (Vercel/Telegram)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], # Di produksi, ganti dengan domain Vercel Anda
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -16,6 +16,7 @@ app.add_middleware(
 app.include_router(pair.router)
 app.include_router(signaling.router)
 app.include_router(devices.router)
+app.include_router(webhook.router) # Tambahkan ini
 
 @app.get("/")
 def read_root():
