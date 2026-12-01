@@ -2,7 +2,7 @@ const API_BASE = "https://vynora-shadow.vercel.app";
 const tg = window.Telegram.WebApp;
 tg.expand();
 tg.ready();
-tg.setHeaderColor('#000000');
+tg.setHeaderColor('#0b1120');
 
 let peerConnection = null;
 let currentDeviceId = null;
@@ -16,38 +16,25 @@ let switching = false;
 function getHeaders() {
     return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
 }
+
 function toast(msg, type = 'info') {
     const el = document.getElementById('toast');
     if (!el) return;
     el.textContent = msg;
-    el.style.color = type === 'error' ? '#ff6b6b' : (type === 'success' ? '#4ade80' : '#ffffff');
+    el.style.color = type === 'error' ? '#ef4444' : (type === 'success' ? '#10b981' : '#f8fafc');
     el.classList.add('show');
     clearTimeout(el._t);
     el._t = setTimeout(() => el.classList.remove('show'), 2600);
     try { tg.HapticFeedback.impactOccurred(type === 'error' ? 'rigid' : 'light'); } catch (e) {}
 }
-function confirmSheet(title, desc, onOk) {
-    const sheet = document.getElementById('confirm-sheet');
-    document.getElementById('confirm-title').textContent = title;
-    document.getElementById('confirm-desc').textContent = desc;
-    sheet.classList.remove('hidden');
-    const ok = document.getElementById('confirm-ok');
-    const cancel = document.getElementById('confirm-cancel');
-    const close = () => { sheet.classList.add('hidden'); ok.onclick = null; cancel.onclick = null; };
-    ok.onclick = () => { close(); onOk(); };
-    cancel.onclick = close;
-}
-function setActiveSourceButton(source) {
-    document.querySelectorAll('.source-btn').forEach(b => {
-        b.classList.toggle('active', b.dataset.source === source);
-    });
-}
+
 function escapeHtml(s) {
-    return String(s || '').replace(/[&<>"']/g, c => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// ==========================================
+// 1. NAVIGATION & UI
+// ==========================================
 document.querySelectorAll('.nav-item').forEach(btn => {
     btn.onclick = () => {
         document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -58,17 +45,24 @@ document.querySelectorAll('.nav-item').forEach(btn => {
     };
 });
 
+document.querySelector('.close-sheet').onclick = () => {
+    document.getElementById('detail-sheet').classList.add('hidden');
+};
+
+// ==========================================
+// 2. DEVICES LOADING & RENDERING
+// ==========================================
 function renderSkeleton() {
     const list = document.getElementById('device-list');
     list.innerHTML = '';
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
         const sk = document.createElement('div');
         sk.className = 'device-card';
         sk.innerHTML = `
-            <div class="skeleton" style="width:48px;height:48px;border-radius:14px;flex-shrink:0;"></div>
+            <div class="skeleton" style="width:48px;height:48px;border-radius:14px;flex-shrink:0;background:rgba(255,255,255,0.05);"></div>
             <div style="flex:1;">
-                <div class="skeleton" style="height:16px;width:60%;margin-bottom:8px;"></div>
-                <div class="skeleton" style="height:12px;width:40%;"></div>
+                <div class="skeleton" style="height:16px;width:60%;margin-bottom:8px;background:rgba(255,255,255,0.05);"></div>
+                <div class="skeleton" style="height:12px;width:40%;background:rgba(255,255,255,0.05);"></div>
             </div>`;
         list.appendChild(sk);
     }
@@ -86,9 +80,12 @@ async function loadDevices(showLoading = true) {
         document.getElementById('stat-total').textContent = currentDevices.length;
         document.getElementById('stat-online').textContent = online;
         document.getElementById('stat-offline').textContent = currentDevices.length - online;
+        document.getElementById('badge-device-count').textContent = currentDevices.length;
+        
         document.getElementById('subtitle').textContent = currentDevices.length === 0
             ? 'Belum ada perangkat'
             : `${online} perangkat aktif`;
+            
         document.getElementById('last-update').textContent =
             'Diperbarui ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
@@ -96,12 +93,10 @@ async function loadDevices(showLoading = true) {
         listEl.innerHTML = '';
 
         if (currentDevices.length === 0) {
-            listEl.innerHTML = `
-                <div class="empty-state">
-                    <svg class="icon empty-icon"><use href="#ic-device"/></svg>
-                    <h3>Belum ada perangkat</h3>
-                    <p>Buka bot Telegram dan pilih "Pairing Perangkat Baru" untuk menambahkan.</p>
-                </div>`;
+            listEl.innerHTML = `<div class="empty-state" style="text-align:center; padding: 40px 0; color: var(--text-muted);">
+                <span class="material-symbols-rounded" style="font-size:48px; opacity:0.5;">devices_other</span>
+                <p>Belum ada perangkat yang ditautkan.</p>
+            </div>`;
             return;
         }
 
@@ -115,27 +110,50 @@ async function loadDevices(showLoading = true) {
                     <h3>${escapeHtml(device.device_name)}</h3>
                     <div class="device-meta">
                         <span class="status-dot ${device.status}"></span>
-                        <span>${isOnline ? 'Online' : 'Offline'}</span>
+                        <span style="color: ${isOnline ? 'var(--success)' : 'var(--danger)'}">${isOnline ? 'Online' : 'Offline'}</span>
+                        ${isOnline ? '• 24ms' : ''}
                     </div>
+                    ${isOnline ? `
+                    <div class="device-tags">
+                        <span class="tag"><span class="material-symbols-rounded" style="font-size:14px;">battery_full</span> 84%</span>
+                        <span class="tag"><span class="material-symbols-rounded" style="font-size:14px;">wifi</span> 6</span>
+                    </div>
+                    ` : ''}
                 </div>
                 <div class="card-actions">
                     <button class="btn-icon primary" data-action="view" title="Lihat" ${!isOnline ? 'disabled style="opacity:0.4"' : ''}>
-                        <svg class="icon"><use href="#ic-play"/></svg>
+                        <span class="material-symbols-rounded">play_arrow</span>
                     </button>
                     <button class="btn-icon danger"  data-action="delete" title="Hapus">
-                        <svg class="icon"><use href="#ic-trash"/></svg>
+                        <span class="material-symbols-rounded">delete</span>
                     </button>
                 </div>`;
 
-            if (isOnline) {
-                card.querySelector('[data-action="view"]').onclick = () =>
-                    startViewing(device.device_id, device.device_name, false, device.source || 'screen');
-            } else {
-                card.querySelector('[data-action="view"]').onclick = () =>
-                    toast('Perangkat sedang offline.', 'error');
-            }
+            // Klik pada kartu membuka Bottom Sheet
+            card.onclick = (e) => {
+                if(e.target.closest('[data-action="delete"]')) return;
+                if(!isOnline) { toast('Perangkat sedang offline.', 'error'); return; }
+                
+                document.getElementById('detail-name').textContent = device.device_name;
+                currentDeviceId = device.device_id;
+                currentSource = device.source || 'screen';
+                
+                document.getElementById('detail-sheet').classList.remove('hidden');
+                try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
+            };
 
-            card.querySelector('[data-action="delete"]').onclick = () => deleteDevice(device.device_id);
+            card.querySelector('[data-action="delete"]').onclick = (e) => { 
+                e.stopPropagation(); 
+                if(confirm('Hapus perangkat ini?')) {
+                    fetch(`${API_BASE}/api/devices/delete`, {
+                        method: 'POST', headers: getHeaders(), body: JSON.stringify({ device_id: device.device_id })
+                    }).then(res => {
+                        if(res.ok) { toast('Perangkat dihapus', 'success'); loadDevices(); }
+                        else toast('Gagal menghapus', 'error');
+                    });
+                }
+            };
+            
             listEl.appendChild(card);
         });
     } catch (err) {
@@ -143,22 +161,130 @@ async function loadDevices(showLoading = true) {
     }
 }
 
-function deleteDevice(deviceId) {
-    confirmSheet(
-        'Hapus perangkat?',
-        'Perangkat akan dilepas dari akun Anda.',
-        async () => {
-            try {
-                const res = await fetch(`${API_BASE}/api/devices/delete`, {
-                    method: 'POST',
-                    headers: getHeaders(),
-                    body: JSON.stringify({ device_id: deviceId })
-                });
-                if (res.ok) { toast('Perangkat dihapus', 'success'); loadDevices(); }
-                else { const d = await res.json(); toast(d.detail || 'Gagal', 'error'); }
-            } catch { toast('Kesalahan jaringan', 'error'); }
+// ==========================================
+// 3. FITUR ADB SHELL & TRANSFER FILE
+// ==========================================
+document.getElementById('btn-adb-shell').onclick = () => {
+    document.getElementById('detail-sheet').classList.add('hidden');
+    document.getElementById('terminal-modal').classList.remove('hidden');
+    document.getElementById('terminal-output').innerHTML = '<div class="term-line">Vynora Shell v1.0 (Ketik perintah di bawah)</div>';
+    document.getElementById('term-input').focus();
+};
+
+document.getElementById('btn-close-terminal').onclick = () => {
+    document.getElementById('terminal-modal').classList.add('hidden');
+};
+
+window.handleTerminalEnter = (e) => {
+    if (e.key === 'Enter') executeTerminal();
+};
+
+document.getElementById('btn-send-cmd').onclick = executeTerminal;
+
+window.runShellCmd = (cmd) => {
+    document.getElementById('term-input').value = cmd;
+    executeTerminal();
+};
+
+async function executeTerminal() {
+    const input = document.getElementById('term-input');
+    const cmd = input.value.trim();
+    if (!cmd) return;
+    
+    const out = document.getElementById('terminal-output');
+    out.innerHTML += `<div class="term-line"><span class="term-prompt">$</span> ${escapeHtml(cmd)}</div>`;
+    out.innerHTML += `<div class="term-line term-muted" id="loading-cmd">Mengeksekusi...</div>`;
+    out.scrollTop = out.scrollHeight;
+    input.value = '';
+
+    try {
+        // 1. Kirim perintah ke backend
+        await fetch(`${API_BASE}/api/terminal/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                device_id: currentDeviceId,
+                action: "shell",
+                payload: { command: cmd }
+            })
+        });
+
+        // 2. Tunggu hasil
+        const res = await fetch(`${API_BASE}/api/terminal/result/${currentDeviceId}?timeout=10`);
+        const data = await res.json();
+        
+        if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
+        
+        if (data.status === 'success') {
+            out.innerHTML += `<div class="term-line">${escapeHtml(data.output).replace(/\n/g, '<br>')}</div>`;
+        } else {
+            out.innerHTML += `<div class="term-line term-error">Error: ${escapeHtml(data.output)}</div>`;
         }
-    );
+    } catch (e) {
+        if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
+        out.innerHTML += `<div class="term-line term-error">Gagal terhubung ke server.</div>`;
+    }
+    out.scrollTop = out.scrollHeight;
+}
+
+// --- FITUR TRANSFER FILE ---
+document.getElementById('btn-transfer-file').onclick = () => {
+    document.getElementById('detail-sheet').classList.add('hidden');
+    document.getElementById('transfer-modal').classList.remove('hidden');
+};
+
+document.getElementById('btn-cancel-transfer').onclick = () => {
+    document.getElementById('transfer-modal').classList.add('hidden');
+};
+
+document.getElementById('btn-pick-file').onclick = () => {
+    document.getElementById('file-input').click();
+};
+
+window.handleFileUpload = function(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    toast('Membaca file...', 'info');
+    const reader = new FileReader();
+    
+    reader.onload = async function() {
+        const base64Data = reader.result.split(',')[1]; // Ambil data base64 saja
+        
+        toast('Mengirim file ke HP Anak...', 'info');
+        document.getElementById('transfer-modal').classList.add('hidden');
+        
+        try {
+            await fetch(`${API_BASE}/api/terminal/send`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    device_id: currentDeviceId,
+                    action: "transfer_file",
+                    payload: { filename: file.name, data: base64Data }
+                })
+            });
+            toast('File berhasil dikirim ke antrean!', 'success');
+        } catch(e) {
+            toast('Gagal mengirim file', 'error');
+        }
+    };
+    reader.readAsDataURL(file);
+};
+
+// ==========================================
+// 4. WEBRTC VIEWER LOGIC (KONTROL LAYAR)
+// ==========================================
+document.getElementById('btn-kontrol-layar').onclick = () => {
+    document.getElementById('detail-sheet').classList.add('hidden');
+    const device = currentDevices.find(d => d.device_id === currentDeviceId);
+    startViewing(currentDeviceId, device ? device.device_name : 'Device', false, currentSource);
+};
+
+function setActiveSourceButton(source) {
+    document.querySelectorAll('.source-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.source === source);
+    });
 }
 
 async function startViewing(deviceId, name, skipReset = false, initialSource = 'screen') {
@@ -182,7 +308,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     let videoTrackReceived = false;
     const thisSession = { closed: false };
 
-    // Watchdog: simpan referensi agar bisa dibersihkan di stopViewing
     watchdogTimer = setTimeout(() => {
         if (!videoTrackReceived && peerConnection && !thisSession.closed) {
             toast('Koneksi lambat. Coba matikan Wi-Fi/Data sejenak.', 'error');
@@ -205,7 +330,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                     offerData = await offerRes.json();
                     break;
                 }
-            } catch (e) { /* retry */ }
+            } catch (e) { }
         }
 
         if (!offerData) throw new Error("HP anak tidak merespons.");
@@ -219,19 +344,10 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 { urls: "stun:stun2.l.google.com:19302" },
                 { urls: "stun:stun3.l.google.com:19302" },
                 { urls: "stun:stun4.l.google.com:19302" },
-                {
-                    urls: "turn:global.relay.metered.ca:80",
-                    username: "49e044d156579e73db8bc010",
-                    credential: "n6/eFZoSEq6DWzEV"
-                },
-                {
-                    urls: "turn:global.relay.metered.ca:443",
-                    username: "49e044d156579e73db8bc010",
-                    credential: "n6/eFZoSEq6DWzEV"
-                }
+                { urls: "turn:global.relay.metered.ca:80", username: "49e044d156579e73db8bc010", credential: "n6/eFZoSEq6DWzEV" },
+                { urls: "turn:global.relay.metered.ca:443", username: "49e044d156579e73db8bc010", credential: "n6/eFZoSEq6DWzEV" }
             ],
-            rtcpMuxPolicy: "require",
-            bundlePolicy: "max-bundle"
+            rtcpMuxPolicy: "require", bundlePolicy: "max-bundle"
         });
 
         peerConnection.ontrack = (event) => {
@@ -310,7 +426,7 @@ function startIcePolling(deviceId) {
                     );
                 }
             }
-        } catch { /* ignore */ }
+        } catch { }
         if (peerConnection && peerConnection.connectionState !== "closed") {
             icePollTimer = setTimeout(pollLoop, fast ? 200 : 2000);
         }
@@ -350,9 +466,7 @@ async function switchSource(mode) {
         loader.querySelector('span').textContent = `Beralih ke ${label}...`;
 
         await fetch(`${API_BASE}/api/signaling/command/${devId}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ command: mode })
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: mode })
         });
         await new Promise(r => setTimeout(r, 1400));
         stopViewing(true);
@@ -373,14 +487,14 @@ document.querySelectorAll('.source-btn').forEach(btn => {
 
 document.getElementById('btn-back').onclick = () => stopViewing();
 document.getElementById('btn-stop').onclick = () => stopViewing();
-document.getElementById('btn-refresh').onclick = () => {
-    loadDevices();
-    try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
-};
+document.getElementById('btn-refresh').onclick = () => { loadDevices(); try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {} };
+document.getElementById('btn-refresh-2').onclick = () => { loadDevices(); try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {} };
 document.getElementById('btn-pair-new').onclick = () => tg.close();
 
 loadDevices();
 setInterval(() => {
     const viewerHidden = document.getElementById('viewer-view').classList.contains('hidden');
-    if (viewerHidden) loadDevices(false);
+    const sheetHidden = document.getElementById('detail-sheet').classList.contains('hidden');
+    const termHidden = document.getElementById('terminal-modal').classList.contains('hidden');
+    if (viewerHidden && sheetHidden && termHidden) loadDevices(false);
 }, 15000);
