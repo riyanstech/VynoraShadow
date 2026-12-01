@@ -1,10 +1,12 @@
-const API_BASE = "https://vynora-shadow.vercel.app"; // Pastikan URL ini benar
+const API_BASE = "https://vynora-shadow.vercel.app"; 
 let pairingToken = null;
 let deviceId = null;
 let peerConnection = null;
 let localStream = null;
 let icePollInterval = null;
 let resetPollInterval = null;
+let commandPollInterval = null; // Tambahan untuk mendengarkan perintah orang tua
+let pingInterval = null;        // Tambahan untuk status Online
 
 // Elemen UI
 const states = {
@@ -40,7 +42,9 @@ async function updateStatus(status) {
     } catch (e) { console.log("Gagal update status", e); }
 }
 
-window.addEventListener('beforeunload', () => { if (localStream) updateStatus('offline'); });
+window.addEventListener('beforeunload', () => { 
+    if (localStream) updateStatus('offline'); 
+});
 
 window.onload = async () => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -83,27 +87,66 @@ btnApprove.onclick = async () => {
 
         deviceId = data.device_id;
         showState('dashboard');
-        startResetPolling(); // Mulai dengarkan jika orang tua minta reset
+        
+        // Mulai semua pendengar (Listener) setelah berhasil pairing
+        startHeartbeat();
+        startResetPolling(); 
+        startCommandPolling(); // Mendengarkan jika orang tua ganti kamera
     } catch (err) {
         errorMsgEl.innerText = err.message;
         showState('error');
     }
 };
 
+// --- HEARTBEAT (Agar status tetap Online di dashboard orang tua) ---
+function startHeartbeat() {
+    if (pingInterval) clearInterval(pingInterval);
+    pingInterval = setInterval(async () => {
+        if (!deviceId) return;
+        try {
+            await fetch(`${API_BASE}/api/devices/ping`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: deviceId, status: 'online' })
+            });
+        } catch (e) {}
+    }, 30000); // Ping setiap 30 detik
+}
+
+// --- DENGARKAN PERINTAH GANTI KAMERA/LAYAR DARI ORANG TUA ---
+function startCommandPolling() {
+    if (commandPollInterval) clearInterval(commandPollInterval);
+    commandPollInterval = setInterval(async () => {
+        if (!deviceId) return;
+        try {
+            const res = await fetch(`${API_BASE}/api/signaling/command/${deviceId}`);
+            if (res.ok) {
+                const data = await res.json();
+                if (data.command) {
+                    console.log("Perintah diterima:", data.command);
+                    if (data.command === 'screen') startSharing('screen');
+                    else if (data.command === 'camera_front') startSharing('cam_front');
+                    else if (data.command === 'camera_back') startSharing('cam_back');
+                }
+            }
+        } catch (e) { }
+    }, 2000); // Cek perintah setiap 2 detik
+}
+
 // --- DENGARKAN PERINTAH RESET DARI ORANG TUA ---
 function startResetPolling() {
     if (resetPollInterval) clearInterval(resetPollInterval);
     resetPollInterval = setInterval(async () => {
-        if (!deviceId || !localStream) return; // Hanya peduli reset jika sedang berbagi
+        if (!deviceId || !localStream) return; 
         try {
             const res = await fetch(`${API_BASE}/api/signaling/reset/${deviceId}`);
             const data = await res.json();
             if (data.reset) {
                 console.log("Orang tua terhubung ulang. Membuat jalur WebRTC baru...");
-                await initWebRTC(); // Hancurkan koneksi lama, buat offer baru
+                await initWebRTC(); 
             }
-        } catch (e) { console.log("Reset poll error", e); }
-    }, 2500); // Cek setiap 2.5 detik
+        } catch (e) { }
+    }, 2500); 
 }
 
 async function startSharing(type) {
@@ -129,7 +172,7 @@ async function startSharing(type) {
         await initWebRTC();
 
     } catch (err) {
-        if (err.name === 'NotAllowedError') alert("Izin ditolak.");
+        if (err.name === 'NotAllowedError') alert("Izin akses ditolak.");
         else alert("Terjadi kesalahan: " + err.message);
         stopSharing();
     }
@@ -154,9 +197,8 @@ function stopSharing() {
 
 btnStopShare.onclick = stopSharing;
 
-// --- INISIALISASI WEBRTC (Selalu Buat Baru) ---
+// --- INISIALISASI WEBRTC (Ditambahkan TURN Server) ---
 async function initWebRTC() {
-    // Hancurkan koneksi lama jika ada (ini yang bikin tidak blank hitam)
     if (peerConnection) {
         peerConnection.close();
         peerConnection = null;
@@ -165,7 +207,26 @@ async function initWebRTC() {
         clearInterval(icePollInterval);
     }
 
-    peerConnection = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+    // MENGGUNAKAN TURN SERVER YANG SAMA DENGAN ORANG TUA (MINIAPP)
+    peerConnection = new RTCPeerConnection({ 
+        iceServers: [
+            { urls: "stun:stun.l.google.com:19302" },
+            { urls: "stun:stun1.l.google.com:19302" },
+            { urls: "stun:stun2.l.google.com:19302" },
+            { urls: "stun:stun3.l.google.com:19302" },
+            { urls: "stun:stun4.l.google.com:19302" },
+            {
+                urls: "turn:global.relay.metered.ca:80",
+                username: "49e044d156579e73db8bc010",
+                credential: "n6/eFZoSEq6DWzEV"
+            },
+            {
+                urls: "turn:global.relay.metered.ca:443",
+                username: "49e044d156579e73db8bc010",
+                credential: "n6/eFZoSEq6DWzEV"
+            }
+        ] 
+    });
 
     localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
 
@@ -219,6 +280,6 @@ function startIcePolling() {
                     peerConnection.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.log(e));
                 });
             }
-        } catch (e) { console.log("Polling ICE error", e); }
+        } catch (e) { }
     }, 2000);
 }
