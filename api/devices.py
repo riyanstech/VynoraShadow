@@ -37,6 +37,7 @@ async def get_devices(x_telegram_init_data: str = Header(None)):
             d_data = await redis.get(f"device:{d_id}")
             if d_data:
                 device = json.loads(d_data)
+                # CEK HEARTBEAT: Jika lebih dari 45 detik tidak ada kabar, paksa offline
                 last_seen = device.get("last_seen")
                 if last_seen:
                     try:
@@ -44,50 +45,37 @@ async def get_devices(x_telegram_init_data: str = Header(None)):
                         diff = (datetime.now(timezone.utc) - last_seen_dt).total_seconds()
                         if diff > 45 and device["status"] == "online":
                             device["status"] = "offline"
-                    except: pass
+                    except:
+                        pass
                 devices.append(device)
+                
         return {"devices": devices}
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Auth failed: {str(e)}")
 
-@router.post("/api/devices/delete")
-async def delete_device(req: DeviceDeleteRequest, x_telegram_init_data: str = Header(None)):
-    if not x_telegram_init_data:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    try:
-        user_data = validate_telegram_init_data(x_telegram_init_data)
-        user_json = json.loads(user_data.get("user", "{}"))
-        parent_id = str(user_json.get("id"))
-        
-        is_member = await redis.sismember(f"parent:{parent_id}:devices", req.device_id)
-        if not is_member:
-            raise HTTPException(status_code=403, detail="Akses ditolak")
-            
-        await redis.delete(f"device:{req.device_id}")
-        await redis.srem(f"parent:{parent_id}:devices", req.device_id)
-        for suffix in ["offer", "answer", "ice_parent", "ice_child", "reset", "command"]:
-            await redis.delete(f"signal:{req.device_id}:{suffix}")
-            
-        return {"status": "success", "message": "Perangkat berhasil dihapus"}
-    except Exception as e:
-        raise HTTPException(status_code=401, detail=f"Auth failed: {str(e)}")
 
 @router.post("/api/devices/status")
 async def update_device_status(req: StatusUpdate):
     d_data = await redis.get(f"device:{req.device_id}")
     if not d_data:
         raise HTTPException(status_code=404, detail="Device not found")
+    
     device = json.loads(d_data)
     device["status"] = req.status
     device["last_seen"] = get_now_iso()
+    
+    # Jika offline (aplikasi ditutup), hapus semua sesi lama
     if req.status == "offline":
         for suffix in ["offer", "answer", "ice_parent", "ice_child", "command", "reset"]:
             await redis.delete(f"signal:{req.device_id}:{suffix}")
+            
     await redis.set(f"device:{req.device_id}", json.dumps(device))
     return {"status": "success"}
 
+
 @router.post("/api/devices/ping")
 async def ping_device(req: StatusUpdate):
+    """Endpoint Heartbeat: Dipanggil HP anak tiap 30 detik agar status tetap online"""
     d_data = await redis.get(f"device:{req.device_id}")
     if d_data:
         device = json.loads(d_data)
@@ -96,8 +84,10 @@ async def ping_device(req: StatusUpdate):
         await redis.set(f"device:{req.device_id}", json.dumps(device))
     return {"status": "ok"}
 
+
 @router.post("/api/devices/source")
 async def update_device_source(req: SourceUpdate):
+    """Dipanggil HP anak saat ganti mode (Layar / Kamera)"""
     d_data = await redis.get(f"device:{req.device_id}")
     if d_data:
         device = json.loads(d_data)
@@ -105,3 +95,35 @@ async def update_device_source(req: SourceUpdate):
         device["last_seen"] = get_now_iso()
         await redis.set(f"device:{req.device_id}", json.dumps(device))
     return {"status": "success"}
+
+
+@router.post("/api/devices/delete")
+async def delete_device(req: DeviceDeleteRequest, x_telegram_init_data: str = Header(None)):
+    """
+    Dipanggil oleh Mini App untuk menghapus perangkat.
+    Menggunakan POST (bukan DELETE) untuk menghindari bug 404 di WebKit/Safari.
+    """
+    if not x_telegram_init_data:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    try:
+        user_data = validate_telegram_init_data(x_telegram_init_data)
+        user_json = json.loads(user_data.get("user", "{}"))
+        parent_id = str(user_json.get("id"))
+        
+        # Pastikan perangkat ini milik orang tua yang meminta
+        is_member = await redis.sismember(f"parent:{parent_id}:devices", req.device_id)
+        if not is_member:
+            raise HTTPException(status_code=403, detail="Akses ditolak")
+            
+        # Hapus data perangkat dari database
+        await redis.delete(f"device:{req.device_id}")
+        await redis.srem(f"parent:{parent_id}:devices", req.device_id)
+        
+        # Bersihkan data sinyal (WebRTC) yang tertinggal
+        for suffix in ["offer", "answer", "ice_parent", "ice_child", "reset", "command"]:
+            await redis.delete(f"signal:{req.device_id}:{suffix}")
+            
+        return {"status": "success", "message": "Perangkat berhasil dihapus"}
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Auth failed: {str(e)}")
