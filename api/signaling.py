@@ -19,7 +19,6 @@ class IceRequest(BaseModel):
 class CommandRequest(BaseModel):
     command: str
 
-# ============ RESET ============
 @router.post("/api/signaling/reset/{device_id}")
 async def reset_session(device_id: str):
     for suffix in ["offer", "answer", "ice_parent", "ice_child", "command"]:
@@ -35,7 +34,6 @@ async def check_reset(device_id: str):
         return {"reset": True}
     return {"reset": False}
 
-# ============ COMMAND ============
 @router.post("/api/signaling/command/{device_id}")
 async def send_command(device_id: str, req: CommandRequest):
     for suffix in ["offer", "answer", "ice_parent", "ice_child"]:
@@ -51,7 +49,6 @@ async def get_command(device_id: str):
         return {"command": cmd}
     return {"command": None}
 
-# ============ OFFER & ANSWER (LONG-POLL) ============
 @router.post("/api/signaling/offer")
 async def submit_offer(req: OfferRequest):
     await redis.delete(f"signal:{req.device_id}:answer")
