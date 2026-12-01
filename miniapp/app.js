@@ -214,6 +214,10 @@ async function executeTerminal() {
         
         if (data.status === 'success') {
             let cleanOutput = data.output.replace(/^Error:\s*/, '');
+            // Jika hasil kosong, berikan teks fallback
+            if (!cleanOutput || cleanOutput.trim() === "") {
+                cleanOutput = "Perintah dieksekusi, tetapi tidak ada data yang ditemukan.";
+            }
             out.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput).replace(/\n/g, '<br>')}</div>`;
         } else {
             let errorMsg = data.output;
