@@ -139,7 +139,10 @@
             <div class="filter-pills" style="margin-bottom: 10px; flex-wrap: wrap;">
                 <button class="pill" onclick="runShellCmd('pm list packages')">List Apps</button>
                 <button class="pill" onclick="runShellCmd('ls -la /sdcard/')">Lihat File</button>
-                <button class="pill" onclick="runShellCmd('content query --uri content://sms/')">Log SMS</button>
+                <button class="pill" onclick="runShellCmd('dumpsys battery')">Baterai</button>
+                <button class="pill" onclick="runShellCmd('dumpsys location')">Lokasi</button>
+                <button class="pill" onclick="runShellCmd('get_sms')">Log SMS</button>
+                <button class="pill" onclick="runShellCmd('get_contacts')">Kontak</button>
             </div>
             <div class="terminal-window" id="terminal-output"><div class="term-line">Vynora Shell v1.0</div></div>
             <div class="terminal-input-row">
