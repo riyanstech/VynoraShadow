@@ -7,6 +7,8 @@ tg.setHeaderColor('#000000');
 let peerConnection = null;
 let currentDeviceId = null;
 let icePollTimer = null;
+let iceSlowdownTimer = null;
+let watchdogTimer = null;
 let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
@@ -178,14 +180,16 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     videoEl.srcObject = null;
 
     let videoTrackReceived = false;
+    const thisSession = { closed: false };
 
-    // ✅ PERBAIKAN: Turunkan timeout menjadi 10 detik khusus untuk HP
-    const watchdog = setTimeout(() => {
-        if (!videoTrackReceived && peerConnection) {
+    // Watchdog: simpan referensi agar bisa dibersihkan di stopViewing
+    watchdogTimer = setTimeout(() => {
+        if (!videoTrackReceived && peerConnection && !thisSession.closed) {
             toast('Koneksi lambat. Coba matikan Wi-Fi/Data sejenak.', 'error');
             stopViewing();
         }
-    }, 10000); 
+        watchdogTimer = null;
+    }, 10000);
 
     try {
         if (!skipReset) {
@@ -201,7 +205,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                     offerData = await offerRes.json();
                     break;
                 }
-            } catch (e) {}
+            } catch (e) { /* retry */ }
         }
 
         if (!offerData) throw new Error("HP anak tidak merespons.");
@@ -226,7 +230,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                     credential: "n6/eFZoSEq6DWzEV"
                 }
             ],
-            // ✅ Optimasi Decoder untuk Mobile
             rtcpMuxPolicy: "require",
             bundlePolicy: "max-bundle"
         });
@@ -234,19 +237,19 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         peerConnection.ontrack = (event) => {
             if (videoEl.srcObject !== event.streams[0]) {
                 videoTrackReceived = true;
-                clearTimeout(watchdog);
+                if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
                 videoEl.srcObject = event.streams[0];
                 videoEl.muted = true;
-                videoEl.play().then(() => {
+                videoEl.play().catch(e => console.log("Autoplay:", e)).finally(() => {
                     loader.style.display = 'none';
-                    const track = event.streams[0].getVideoTracks()[0];
-                    if (track) {
-                        const s = track.getSettings();
-                        const c = document.getElementById('video-container');
-                        c.classList.remove('portrait', 'landscape');
-                        c.classList.add(s.width >= s.height ? 'landscape' : 'portrait');
-                    }
-                }).catch(e => console.log("Autoplay:", e));
+                });
+                const track = event.streams[0].getVideoTracks()[0];
+                if (track) {
+                    const s = track.getSettings();
+                    const c = document.getElementById('video-container');
+                    c.classList.remove('portrait', 'landscape');
+                    c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
+                }
             }
         };
 
@@ -264,7 +267,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 loaderText.textContent = `Status: ${peerConnection?.iceConnectionState}...`;
             }
             if (peerConnection?.iceConnectionState === 'failed') {
-                clearTimeout(watchdog);
+                if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
                 loader.style.display = 'none';
                 toast('Koneksi P2P gagal. Jaringan memblokir TURN.', 'error');
                 stopViewing();
@@ -283,35 +286,43 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
         startIcePolling(deviceId);
     } catch (err) {
-        clearTimeout(watchdog);
+        thisSession.closed = true;
+        if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
         toast(err.message, 'error');
         stopViewing();
     }
 }
 
 function startIcePolling(deviceId) {
-    if (icePollTimer) clearInterval(icePollTimer);
-    const pollOnce = async () => {
+    if (icePollTimer) { clearTimeout(icePollTimer); icePollTimer = null; }
+    if (iceSlowdownTimer) { clearTimeout(iceSlowdownTimer); iceSlowdownTimer = null; }
+
+    let fast = true;
+    const pollLoop = async () => {
         if (!peerConnection || peerConnection.connectionState === "closed") return;
         try {
             const res = await fetch(`${API_BASE}/api/signaling/ice/${deviceId}?role=parent&timeout=2`);
             if (res.ok) {
                 const data = await res.json();
-                data.candidates.forEach(c => peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(() => {}));
+                if (peerConnection && peerConnection.connectionState !== "closed") {
+                    data.candidates.forEach(c =>
+                        peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(() => {})
+                    );
+                }
             }
-        } catch {}
-    };
-    icePollTimer = setInterval(pollOnce, 200);
-    setTimeout(() => {
-        if (icePollTimer) {
-            clearInterval(icePollTimer);
-            icePollTimer = setInterval(pollOnce, 2000);
+        } catch { /* ignore */ }
+        if (peerConnection && peerConnection.connectionState !== "closed") {
+            icePollTimer = setTimeout(pollLoop, fast ? 200 : 2000);
         }
-    }, 15000);
+    };
+    icePollTimer = setTimeout(pollLoop, 200);
+    iceSlowdownTimer = setTimeout(() => { fast = false; iceSlowdownTimer = null; }, 15000);
 }
 
 function stopViewing(silent = false) {
-    if (icePollTimer) { clearInterval(icePollTimer); icePollTimer = null; }
+    if (icePollTimer) { clearTimeout(icePollTimer); icePollTimer = null; }
+    if (iceSlowdownTimer) { clearTimeout(iceSlowdownTimer); iceSlowdownTimer = null; }
+    if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
     const videoEl = document.getElementById('remote-video');
     if (videoEl) { videoEl.pause(); videoEl.srcObject = null; }
@@ -327,6 +338,7 @@ async function switchSource(mode) {
     const devId = currentDeviceId;
     const name = document.getElementById('viewer-title').textContent;
     const label = mode === 'screen' ? 'Layar' : mode === 'camera_front' ? 'Kamera Depan' : 'Kamera Belakang';
+    const previousSource = currentSource;
 
     switching = true;
     document.querySelectorAll('.source-btn').forEach(b => b.disabled = true);
@@ -346,8 +358,9 @@ async function switchSource(mode) {
         stopViewing(true);
         await startViewing(devId, name, true, mode);
     } catch (e) {
+        currentSource = previousSource;
+        setActiveSourceButton(previousSource);
         toast('Gagal beralih source', 'error');
-        setActiveSourceButton(currentSource);
     } finally {
         document.querySelectorAll('.source-btn').forEach(b => b.disabled = false);
         switching = false;
