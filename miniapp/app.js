@@ -187,9 +187,14 @@ window.runShellCmd = (cmd) => {
 
 async function executeTerminal() {
     const input = document.getElementById('term-input');
+    const btnSend = document.getElementById('btn-send-cmd');
     const cmd = input.value.trim();
     if (!cmd) return;
     
+    // KUNCI PERBAIKAN: Matikan input & tombol saat loading agar tidak spam
+    input.disabled = true;
+    btnSend.disabled = true;
+
     const out = document.getElementById('terminal-output');
     out.innerHTML += `<div class="term-line"><span class="term-prompt">$</span> ${escapeHtml(cmd)}</div>`;
     out.innerHTML += `<div class="term-line term-muted" id="loading-cmd">Mengeksekusi...</div>`;
@@ -214,7 +219,6 @@ async function executeTerminal() {
         
         if (data.status === 'success') {
             let cleanOutput = data.output.replace(/^Error:\s*/, '');
-            // Jika hasil kosong, berikan teks fallback
             if (!cleanOutput || cleanOutput.trim() === "") {
                 cleanOutput = "Perintah dieksekusi, tetapi tidak ada data yang ditemukan.";
             }
@@ -229,8 +233,13 @@ async function executeTerminal() {
     } catch (e) {
         if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
         out.innerHTML += `<div class="term-line term-error">Gagal terhubung ke server.</div>`;
+    } finally {
+        // Buka kembali kuncian input
+        input.disabled = false;
+        btnSend.disabled = false;
+        input.focus();
+        out.scrollTop = out.scrollHeight;
     }
-    out.scrollTop = out.scrollHeight;
 }
 
 // --- HIDE APK WARNING MODAL ---
