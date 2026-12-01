@@ -1,4 +1,6 @@
 import json
+import asyncio
+import time
 from fastapi import APIRouter
 from pydantic import BaseModel
 from config.db import redis
@@ -23,17 +25,22 @@ async def send_command(req: CommandPayload):
 
 @router.get("/api/terminal/result/{device_id}")
 async def get_command_result(device_id: str, timeout: int = 8):
-    res = await redis.blpop(f"cmd:{device_id}:result", timeout=timeout)
-    if res:
-        return json.loads(res[1])
+    start_t = time.monotonic()
+    while time.monotonic() - start_t < timeout:
+        res = await redis.lpop(f"cmd:{device_id}:result")
+        if res:
+            return json.loads(res)
+        await asyncio.sleep(1)
     return {"status": "timeout", "output": "HP Anak tidak merespons perintah."}
 
 @router.get("/api/terminal/poll/{device_id}")
 async def poll_command(device_id: str, timeout: int = 8):
-    # BLPOP menahan koneksi HP anak sampai ada perintah baru
-    res = await redis.blpop(f"cmd:{device_id}:queue", timeout=timeout)
-    if res:
-        return {"has_command": True, "data": json.loads(res[1])}
+    start_t = time.monotonic()
+    while time.monotonic() - start_t < timeout:
+        res = await redis.lpop(f"cmd:{device_id}:queue")
+        if res:
+            return {"has_command": True, "data": json.loads(res)}
+        await asyncio.sleep(1)
     return {"has_command": False}
 
 @router.post("/api/terminal/return")
