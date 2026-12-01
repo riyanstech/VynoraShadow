@@ -6,7 +6,4 @@ qrcode==7.4.2
 Pillow==10.1.0
 python-dotenv==1.0.0
 pydantic==2.4.2
-
-# Library tambahan untuk Upload File & Bot
-python-multipart==0.0.6
 httpx==0.25.1
