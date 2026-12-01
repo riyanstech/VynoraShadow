@@ -216,9 +216,15 @@ async function executeTerminal() {
         if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
         
         if (data.status === 'success') {
-            out.innerHTML += `<div class="term-line">${escapeHtml(data.output).replace(/\n/g, '<br>')}</div>`;
+            // Hapus kata "Error: " jika ternyata output dari Android sudah ada "Error"
+            let cleanOutput = data.output.replace(/^Error:\s*/, '');
+            out.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput).replace(/\n/g, '<br>')}</div>`;
         } else {
-            out.innerHTML += `<div class="term-line term-error">Error: ${escapeHtml(data.output)}</div>`;
+            let errorMsg = data.output;
+            if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Gagal")) {
+                errorMsg = "Error: " + errorMsg;
+            }
+            out.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg).replace(/\n/g, '<br>')}</div>`;
         }
     } catch (e) {
         if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
