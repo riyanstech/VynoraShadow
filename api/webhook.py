@@ -10,8 +10,6 @@ router = APIRouter()
 
 telegram_app = Application.builder().token(settings.TELEGRAM_BOT_TOKEN).build()
 telegram_app.add_handler(CommandHandler("start", start))
-
-# ✅ Tambahkan handler untuk mendeteksi ketukan tombol Reply Keyboard
 telegram_app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_messages))
 
 @router.post("/api/webhook")
