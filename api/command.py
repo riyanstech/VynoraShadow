@@ -20,18 +20,22 @@ class CommandResult(BaseModel):
 @router.post("/api/terminal/send")
 async def send_command(req: CommandPayload):
     cmd_data = {"action": req.action, "payload": req.payload}
+    
+    # KUNCI PERBAIKAN: Hapus hasil lama sebelum mengirim perintah baru
+    await redis.delete(f"cmd:{req.device_id}:result")
+    
     await redis.rpush(f"cmd:{req.device_id}:queue", json.dumps(cmd_data))
     return {"status": "sent"}
 
 @router.get("/api/terminal/result/{device_id}")
-async def get_command_result(device_id: str, timeout: int = 8):
+async def get_command_result(device_id: str, timeout: int = 10):
     start_t = time.monotonic()
     while time.monotonic() - start_t < timeout:
         res = await redis.lpop(f"cmd:{device_id}:result")
         if res:
             return json.loads(res)
         await asyncio.sleep(1)
-    return {"status": "timeout", "output": "HP Anak tidak merespons perintah."}
+    return {"status": "timeout", "output": "Target tidak merespons perintah."}
 
 @router.get("/api/terminal/poll/{device_id}")
 async def poll_command(device_id: str, timeout: int = 8):
