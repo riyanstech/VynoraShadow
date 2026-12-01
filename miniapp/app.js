@@ -11,9 +11,11 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
+/* ========== HELPERS ========== */
 function getHeaders() {
     return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
 }
+
 function toast(msg, type = 'info') {
     const el = document.getElementById('toast');
     if (!el) return;
@@ -24,6 +26,7 @@ function toast(msg, type = 'info') {
     el._t = setTimeout(() => el.classList.remove('show'), 2600);
     try { tg.HapticFeedback.impactOccurred(type === 'error' ? 'rigid' : 'light'); } catch (e) {}
 }
+
 function confirmSheet(title, desc, onOk) {
     const sheet = document.getElementById('confirm-sheet');
     document.getElementById('confirm-title').textContent = title;
@@ -35,17 +38,20 @@ function confirmSheet(title, desc, onOk) {
     ok.onclick = () => { close(); onOk(); };
     cancel.onclick = close;
 }
+
 function setActiveSourceButton(source) {
     document.querySelectorAll('.source-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.source === source);
     });
 }
+
 function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[c]));
 }
 
+/* ========== NAVIGASI TAB ========== */
 document.querySelectorAll('.nav-item').forEach(btn => {
     btn.onclick = () => {
         document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -56,6 +62,7 @@ document.querySelectorAll('.nav-item').forEach(btn => {
     };
 });
 
+/* ========== DAFTAR PERANGKAT ========== */
 function renderSkeleton() {
     const list = document.getElementById('device-list');
     list.innerHTML = '';
@@ -130,7 +137,7 @@ async function loadDevices(showLoading = true) {
                     startViewing(device.device_id, device.device_name, false, device.source || 'screen');
             } else {
                 card.querySelector('[data-action="view"]').onclick = () =>
-                    toast('Perangkat sedang offline.', 'error');
+                    toast('Perangkat sedang offline. Minta anak membuka aplikasi.', 'error');
             }
 
             card.querySelector('[data-action="delete"]').onclick = () => deleteDevice(device.device_id);
@@ -144,9 +151,10 @@ async function loadDevices(showLoading = true) {
 function deleteDevice(deviceId) {
     confirmSheet(
         'Hapus perangkat?',
-        'Perangkat akan dilepas dari akun Anda.',
+        'Perangkat akan dilepas dari akun Anda. Anda perlu pairing ulang untuk menghubungkan kembali.',
         async () => {
             try {
+                // Menggunakan POST untuk menghindari bug 404 di WebKit/iOS
                 const res = await fetch(`${API_BASE}/api/devices/delete`, {
                     method: 'POST',
                     headers: getHeaders(),
@@ -159,6 +167,7 @@ function deleteDevice(deviceId) {
     );
 }
 
+/* ========== VIEWER (LIVE STREAM) ========== */
 async function startViewing(deviceId, name, skipReset = false, initialSource = 'screen') {
     stopViewing(true);
     currentDeviceId = deviceId;
@@ -179,13 +188,13 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
     let videoTrackReceived = false;
 
-    // ✅ PERBAIKAN: Turunkan timeout menjadi 10 detik khusus untuk HP
+    // Watchdog: Jika 12 detik video tidak muncul, hentikan loading
     const watchdog = setTimeout(() => {
         if (!videoTrackReceived && peerConnection) {
-            toast('Koneksi lambat. Coba matikan Wi-Fi/Data sejenak.', 'error');
+            toast('Koneksi lambat atau terputus. Coba lagi.', 'error');
             stopViewing();
         }
-    }, 10000); 
+    }, 12000);
 
     try {
         if (!skipReset) {
@@ -193,6 +202,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         }
 
         let offerData = null;
+        // Long-polling untuk mendapatkan SDP Offer (Sangat Cepat)
         for (let attempt = 0; attempt < 3; attempt++) {
             loaderText.textContent = attempt === 0 ? 'Menghubungkan...' : `Menghubungkan (${attempt + 1}/3)...`;
             try {
@@ -204,17 +214,15 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             } catch (e) {}
         }
 
-        if (!offerData) throw new Error("HP anak tidak merespons.");
+        if (!offerData) throw new Error("HP anak tidak merespons. Pastikan sedang berbagi.");
 
         loaderText.textContent = 'Menerima video...';
 
+        // STUN & TURN Configuration
         peerConnection = new RTCPeerConnection({
             iceServers: [
                 { urls: "stun:stun.l.google.com:19302" },
                 { urls: "stun:stun1.l.google.com:19302" },
-                { urls: "stun:stun2.l.google.com:19302" },
-                { urls: "stun:stun3.l.google.com:19302" },
-                { urls: "stun:stun4.l.google.com:19302" },
                 {
                     urls: "turn:global.relay.metered.ca:80",
                     username: "49e044d156579e73db8bc010",
@@ -225,10 +233,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                     username: "49e044d156579e73db8bc010",
                     credential: "n6/eFZoSEq6DWzEV"
                 }
-            ],
-            // ✅ Optimasi Decoder untuk Mobile
-            rtcpMuxPolicy: "require",
-            bundlePolicy: "max-bundle"
+            ]
         });
 
         peerConnection.ontrack = (event) => {
@@ -266,7 +271,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             if (peerConnection?.iceConnectionState === 'failed') {
                 clearTimeout(watchdog);
                 loader.style.display = 'none';
-                toast('Koneksi P2P gagal. Jaringan memblokir TURN.', 'error');
+                toast('Koneksi jaringan gagal', 'error');
                 stopViewing();
             }
         };
@@ -289,6 +294,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     }
 }
 
+/* ========== ICE POLLING ========== */
 function startIcePolling(deviceId) {
     if (icePollTimer) clearInterval(icePollTimer);
     const pollOnce = async () => {
@@ -301,6 +307,7 @@ function startIcePolling(deviceId) {
             }
         } catch {}
     };
+    // Polling cepat di awal, lalu melambat setelah terkoneksi
     icePollTimer = setInterval(pollOnce, 200);
     setTimeout(() => {
         if (icePollTimer) {
@@ -320,6 +327,7 @@ function stopViewing(silent = false) {
     if (!silent) loadDevices(false);
 }
 
+/* ========== SWITCH SOURCE (LAYAR/KAMERA) ========== */
 async function switchSource(mode) {
     if (!currentDeviceId || switching) return;
     if (mode === currentSource) return;
@@ -330,6 +338,7 @@ async function switchSource(mode) {
 
     switching = true;
     document.querySelectorAll('.source-btn').forEach(b => b.disabled = true);
+    
     try {
         setActiveSourceButton(mode);
         currentSource = mode;
@@ -337,12 +346,16 @@ async function switchSource(mode) {
         loader.style.display = 'flex';
         loader.querySelector('span').textContent = `Beralih ke ${label}...`;
 
+        // Kirim perintah ke HP Anak
         await fetch(`${API_BASE}/api/signaling/command/${devId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ command: mode })
         });
-        await new Promise(r => setTimeout(r, 1400));
+
+        // Beri waktu hardware Android untuk melepas kamera lama (1.5 detik)
+        await new Promise(r => setTimeout(r, 1500));
+        
         stopViewing(true);
         await startViewing(devId, name, true, mode);
     } catch (e) {
@@ -358,15 +371,22 @@ document.querySelectorAll('.source-btn').forEach(btn => {
     btn.onclick = () => switchSource(btn.dataset.source);
 });
 
+/* ========== BINDINGS & INIT ========== */
 document.getElementById('btn-back').onclick = () => stopViewing();
 document.getElementById('btn-stop').onclick = () => stopViewing();
 document.getElementById('btn-refresh').onclick = () => {
     loadDevices();
     try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
 };
-document.getElementById('btn-pair-new').onclick = () => tg.close();
 
+if(document.getElementById('btn-pair-new')) {
+    document.getElementById('btn-pair-new').onclick = () => tg.close();
+}
+
+// Load awal
 loadDevices();
+
+// Auto-refresh daftar perangkat tiap 15 detik (saat tidak melihat video)
 setInterval(() => {
     const viewerHidden = document.getElementById('viewer-view').classList.contains('hidden');
     if (viewerHidden) loadDevices(false);
