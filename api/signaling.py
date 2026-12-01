@@ -58,10 +58,13 @@ async def send_command(device_id: str, req: CommandRequest):
 
 @router.get("/api/signaling/command/{device_id}")
 async def get_command(device_id: str, timeout: int = 8):
-    # BLPOP menahan koneksi selama 'timeout' detik jika list kosong
-    res = await redis.blpop(f"signal:{device_id}:command", timeout=timeout)
-    if res:
-        return {"command": res[1]}
+    start_t = time.monotonic()
+    while time.monotonic() - start_t < timeout:
+        # Menggunakan LPOP untuk mengambil dan menghapus secara atomik
+        cmd = await redis.lpop(f"signal:{device_id}:command")
+        if cmd:
+            return {"command": cmd}
+        await asyncio.sleep(1) # Jeda 1 detik agar Upstash tidak limit
     return {"command": None}
 
 
@@ -77,9 +80,12 @@ async def submit_offer(req: OfferRequest):
 
 @router.get("/api/signaling/offer")
 async def get_offer(device_id: str, timeout: int = 8):
-    res = await redis.blpop(f"signal:{device_id}:offer", timeout=timeout)
-    if res:
-        return {"sdp": res[1]}
+    start_t = time.monotonic()
+    while time.monotonic() - start_t < timeout:
+        offer = await redis.lpop(f"signal:{device_id}:offer")
+        if offer:
+            return {"sdp": offer}
+        await asyncio.sleep(1)
     raise HTTPException(status_code=404, detail="Timeout menunggu offer")
 
 
@@ -94,9 +100,12 @@ async def submit_answer(req: OfferRequest):
 
 @router.get("/api/signaling/answer")
 async def get_answer(device_id: str, timeout: int = 8):
-    res = await redis.blpop(f"signal:{device_id}:answer", timeout=timeout)
-    if res:
-        return {"sdp": res[1]}
+    start_t = time.monotonic()
+    while time.monotonic() - start_t < timeout:
+        answer = await redis.lpop(f"signal:{device_id}:answer")
+        if answer:
+            return {"sdp": answer}
+        await asyncio.sleep(1)
     raise HTTPException(status_code=404, detail="Timeout menunggu answer")
 
 
@@ -112,17 +121,14 @@ async def submit_ice(req: IceRequest):
 async def get_ice_candidates(device_id: str, role: str, timeout: int = 8):
     opposite = "child" if role == "parent" else "parent"
     list_key = f"signal:{device_id}:ice_{opposite}"
+    start_t = time.monotonic()
     
-    # Tahan koneksi (BLPOP) sampai ada ICE baru atau timeout
-    res = await redis.blpop(list_key, timeout=timeout)
-    candidates = []
-    
-    if res:
-        candidates.append(json.loads(res[1]))
-        # Ambil sisa ICE lain yang mungkin masuk bersamaan secara instan
-        while True:
-            more = await redis.lpop(list_key)
-            if not more: break
-            candidates.append(json.loads(more))
-            
-    return {"candidates": candidates}
+    while time.monotonic() - start_t < timeout:
+        # Ambil semua ICE yang ada di list
+        raws = await redis.lrange(list_key, 0, -1)
+        if raws:
+            await redis.delete(list_key) # Bersihkan setelah diambil
+            return {"candidates": [json.loads(r) for r in raws]}
+        await asyncio.sleep(1)
+        
+    return {"candidates": []}
