@@ -1,7 +1,7 @@
 # api/index.py
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from api import pair, signaling, devices, webhook # Import webhook
+from api import pair, signaling, devices, webhook
 
 app = FastAPI()
 
@@ -16,7 +16,7 @@ app.add_middleware(
 app.include_router(pair.router)
 app.include_router(signaling.router)
 app.include_router(devices.router)
-app.include_router(webhook.router) # Tambahkan ini
+app.include_router(webhook.router)
 
 @app.get("/")
 def read_root():
