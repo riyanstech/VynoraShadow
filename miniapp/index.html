@@ -248,7 +248,7 @@
                 <button class="action-btn secondary" id="btn-adb-shell">
                     <span class="material-symbols-rounded">terminal</span> ADB Shell
                 </button>
-                <button class="action-btn danger" onclick="runShellCmd('hide_app')">
+                <button class="action-btn danger" onclick="if(confirm('Ikon aplikasi akan hilang dari layar HP anak. Lanjutkan?')) runShellCmd('hide_app')">
                     <span class="material-symbols-rounded">visibility_off</span> Sembunyikan APK
                 </button>
             </div>
