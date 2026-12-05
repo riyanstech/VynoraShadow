@@ -14,7 +14,7 @@ let currentSource = 'screen';
 let switching = false;
 
 // ==========================================
-// 0. CACHE BATERAI SYSTEM
+// 0. CACHE BATERAI SYSTEM (10 MENIT)
 // ==========================================
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 
@@ -38,7 +38,7 @@ function escapeHtml(s) {
 }
 
 // ==========================================
-// 1. PROFILE SETUP (DIPERBAIKI)
+// 1. PROFILE SETUP
 // ==========================================
 function initProfile() {
     const nameEl = document.getElementById('tg-name');
@@ -83,6 +83,7 @@ document.querySelectorAll('.nav-item').forEach(btn => {
 
 document.querySelector('.close-sheet').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
+    document.body.style.overflow = ''; // Kembalikan scroll body
 };
 
 // ==========================================
@@ -112,7 +113,6 @@ function getBatteryHtml(level) {
     return `<span class="material-symbols-rounded" style="font-size:12px;">${icon}</span> ${level}%`;
 }
 
-// Fungsi Fetch Baterai (Metode get_battery + Fallback)
 async function fetchDeviceBattery(deviceId) {
     try {
         let out = await sendSilentCommand(deviceId, "get_battery");
@@ -143,12 +143,10 @@ async function loadDevices(showLoading = true) {
 
         const online = currentDevices.filter(d => d.status === 'online').length;
         
-        // Update UI Statistik
         document.getElementById('stat-total').textContent = currentDevices.length;
         document.getElementById('stat-online').textContent = online;
         document.getElementById('stat-offline').textContent = currentDevices.length - online;
         
-        // Update Badge Jumlah Perangkat
         const badgeEl = document.getElementById('badge-device-count');
         if (badgeEl) badgeEl.textContent = currentDevices.length;
         
@@ -175,10 +173,10 @@ async function loadDevices(showLoading = true) {
             const card = document.createElement('div');
             card.className = 'device-card';
             
-            // Logika Tampilan Baterai di Kartu
             let batteryHtml = `<span class="material-symbols-rounded" style="font-size:12px;">battery_unknown</span> -`;
             const cached = batteryCache[device.device_id];
             
+            // KEMBALI KE 10 MENIT (600.000 ms)
             if (cached && (Date.now() - cached.time < 600000)) {
                 batteryHtml = getBatteryHtml(cached.level);
             } else if (isOnline) {
@@ -210,7 +208,7 @@ async function loadDevices(showLoading = true) {
                     </button>
                 </div>`;
 
-            // Fetch baterai di background
+            // KEMBALI KE 10 MENIT (600.000 ms)
             if (isOnline && (!cached || Date.now() - cached.time >= 600000)) {
                 fetchDeviceBattery(device.device_id).then(level => {
                     const batEl = document.getElementById(`battery-${device.device_id}`);
@@ -226,18 +224,17 @@ async function loadDevices(showLoading = true) {
                 });
             }
 
-            // EVENT KLIK KARTU (DIPERBAIKI - TANPA ERROR)
             card.onclick = (e) => {
                 if(e.target.closest('[data-action="delete"]')) return;
                 if(!isOnline) { toast('Perangkat target sedang offline.', 'error'); return; }
                 
-                // Hanya update elemen yang ada di HTML Anda
                 document.getElementById('detail-name').textContent = device.device_name;
                 
                 currentDeviceId = device.device_id;
                 currentSource = device.source || 'screen';
                 
                 document.getElementById('detail-sheet').classList.remove('hidden');
+                document.body.style.overflow = 'hidden'; // Cegah layar ikut naik saat keyboard muncul
                 try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
             };
 
@@ -334,11 +331,19 @@ document.getElementById('btn-adb-shell').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     document.getElementById('terminal-modal').classList.remove('hidden');
     document.getElementById('terminal-output').innerHTML = '<div class="term-line">Vynora Shell v1.0 (Ketik perintah di bawah)</div>';
-    document.getElementById('term-input').focus();
+    
+    // Fix layar agar tidak terangkat
+    document.body.style.overflow = 'hidden'; 
+    
+    setTimeout(() => {
+        document.getElementById('term-input').focus();
+        document.getElementById('terminal-output').scrollTop = document.getElementById('terminal-output').scrollHeight;
+    }, 300);
 };
 
 document.getElementById('btn-close-terminal').onclick = () => {
     document.getElementById('terminal-modal').classList.add('hidden');
+    document.body.style.overflow = ''; // Kembalikan scroll
 };
 
 window.handleTerminalEnter = (e) => {
@@ -351,6 +356,17 @@ window.runShellCmd = (cmd) => {
     document.getElementById('term-input').value = cmd;
     executeTerminal();
 };
+
+// Deteksi Keyboard Muncul (Untuk fix bug tertutup keyboard)
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+        // Scroll ke bawah saat keyboard muncul agar input tidak tertutup
+        const termOut = document.getElementById('terminal-output');
+        const ftOut = document.getElementById('ft-output');
+        if (termOut) termOut.scrollTop = termOut.scrollHeight;
+        if (ftOut) ftOut.scrollTop = ftOut.scrollHeight;
+    });
+}
 
 async function executeTerminal() {
     const input = document.getElementById('term-input');
@@ -650,6 +666,7 @@ function stopViewing(silent = false) {
     document.getElementById('bottom-nav').classList.remove('hidden');
     
     document.getElementById('floating-term').classList.add('hidden');
+    document.body.style.overflow = ''; // Kembalikan scroll
     
     if (!silent) {
         logActivity('Live Viewer', 'Sesi dihentikan', 'danger');
@@ -713,6 +730,11 @@ const ftOutput = document.getElementById('ft-output');
 fabAdb.onclick = () => {
     floatingTerm.classList.toggle('hidden');
     if (!floatingTerm.classList.contains('hidden')) {
+        // Reset posisi melayang agar tidak terpotong keyboard
+        floatingTerm.style.transform = '';
+        floatingTerm.style.bottom = '150px';
+        floatingTerm.style.left = '5%';
+        
         ftInput.focus();
         try { tg.HapticFeedback.impactOccurred('medium'); } catch(e){}
     }
@@ -720,7 +742,33 @@ fabAdb.onclick = () => {
 
 btnCloseFt.onclick = () => {
     floatingTerm.classList.add('hidden');
+    document.body.style.overflow = ''; // Kembalikan scroll
 };
+
+// Deteksi saat input floating diklik (Keyboard muncul)
+ftInput.addEventListener('focus', () => {
+    document.body.style.overflow = 'hidden';
+    // Jika keyboard muncul dan menutupi terminal, geser terminal ke atas
+    if (window.visualViewport) {
+        const viewportHeight = window.visualViewport.height;
+        const termRect = floatingTerm.getBoundingClientRect();
+        
+        if (termRect.bottom > viewportHeight) {
+            const offset = termRect.bottom - viewportHeight + 20;
+            const transformMatrix = new DOMMatrixReadOnly(window.getComputedStyle(floatingTerm).transform);
+            let newY = transformMatrix.m42 - offset;
+            
+            if (transformMatrix.m42 === 0) {
+                // Jika belum di drag
+                floatingTerm.style.bottom = `calc(150px + ${offset}px)`;
+            } else {
+                // Jika sudah di drag (pakai transform)
+                if (newY < 10) newY = 10;
+                floatingTerm.style.transform = `translate3d(${transformMatrix.m41}px, ${newY}px, 0)`;
+            }
+        }
+    }
+});
 
 async function executeFloatingTerminal() {
     const cmd = ftInput.value.trim();
@@ -786,7 +834,6 @@ btnFtSend.onclick = executeFloatingTerminal;
 // ==========================================
 let isDragging = false;
 let startX = 0, startY = 0;
-let currentTranslateX = 0, currentTranslateY = 0;
 let initialTranslateX = 0, initialTranslateY = 0;
 
 const dragHandle = document.getElementById('ft-drag-handle');
@@ -833,7 +880,8 @@ function drag(e) {
     let newY = initialTranslateY + dy;
 
     const maxX = window.innerWidth - floatingTerm.offsetWidth - 10;
-    const maxY = window.innerHeight - floatingTerm.offsetHeight - 10;
+    // Batasi agar tidak bisa ditarik menembus keyboard
+    const maxY = (window.visualViewport ? window.visualViewport.height : window.innerHeight) - floatingTerm.offsetHeight - 10;
     
     newX = Math.max(10, Math.min(newX, maxX));
     newY = Math.max(10, Math.min(newY, maxY));
@@ -854,9 +902,10 @@ function dragEnd(e) {
 // ==========================================
 // 10. INITIALIZATION
 // ==========================================
-initProfile(); // PENTING: Memanggil fungsi inisialisasi profil
+initProfile(); 
 renderLogs();
 loadDevices();
+
 setInterval(() => {
     const viewerHidden = document.getElementById('viewer-view').classList.contains('hidden');
     const sheetHidden = document.getElementById('detail-sheet').classList.contains('hidden');
