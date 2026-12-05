@@ -528,7 +528,7 @@ document.getElementById('btn-refresh-2').onclick = () => { loadDevices(); try { 
 document.getElementById('btn-pair-new').onclick = () => tg.close();
 
 // ==========================================
-// 5. FLOATING ADB TERMINAL LOGIC (BARU)
+// 5. FLOATING ADB TERMINAL LOGIC
 // ==========================================
 const fabAdb = document.getElementById('btn-floating-adb');
 const floatingTerm = document.getElementById('floating-term');
@@ -609,76 +609,82 @@ ftInput.addEventListener('keypress', (e) => {
 });
 btnFtSend.onclick = executeFloatingTerminal;
 
+
 // ==========================================
-// 6. FITUR DRAG & DROP KOTAK TERMINAL
+// 6. FITUR DRAG & DROP KOTAK TERMINAL (FIXED)
 // ==========================================
 let isDragging = false;
-let currentX;
-let currentY;
-let initialX;
-let initialY;
-let xOffset = 0;
-let yOffset = 0;
+let startX = 0, startY = 0;
+let currentTranslateX = 0, currentTranslateY = 0;
+let initialTranslateX = 0, initialTranslateY = 0;
 
 const dragHandle = document.getElementById('ft-drag-handle');
 
-dragHandle.addEventListener("touchstart", dragStart, { passive: false });
-dragHandle.addEventListener("touchend", dragEnd);
-dragHandle.addEventListener("touchmove", drag, { passive: false });
-
-dragHandle.addEventListener("mousedown", dragStart);
-document.addEventListener("mouseup", dragEnd);
-document.addEventListener("mousemove", drag);
+// Gunakan pointer events untuk mendukung mouse dan layar sentuh secara bersamaan
+dragHandle.addEventListener("pointerdown", dragStart, { passive: false });
+document.addEventListener("pointermove", drag, { passive: false });
+document.addEventListener("pointerup", dragEnd);
 
 function dragStart(e) {
-    if (e.type === "touchstart") {
-        initialX = e.touches[0].clientX - xOffset;
-        initialY = e.touches[0].clientY - yOffset;
+    // Jangan drag jika yang diklik adalah tombol close
+    if (e.target.closest('#btn-close-ft')) return;
+
+    // Jika pertama kali digeser, konversi posisi CSS awal (left/bottom) ke style top/left absolut + transform
+    if (floatingTerm.style.transform === "") {
+        const rect = floatingTerm.getBoundingClientRect();
+        
+        // Paksa posisi awal ke kiri atas (0,0) agar perhitungan transform akurat
+        floatingTerm.style.left = "0px";
+        floatingTerm.style.top = "0px";
+        floatingTerm.style.bottom = "auto";
+        
+        initialTranslateX = rect.left;
+        initialTranslateY = rect.top;
+        
+        floatingTerm.style.transform = `translate3d(${initialTranslateX}px, ${initialTranslateY}px, 0)`;
     } else {
-        initialX = e.clientX - xOffset;
-        initialY = e.clientY - yOffset;
+        // Ambil nilai transform yang sudah ada
+        const transformMatrix = new DOMMatrixReadOnly(window.getComputedStyle(floatingTerm).transform);
+        initialTranslateX = transformMatrix.m41;
+        initialTranslateY = transformMatrix.m42;
     }
 
-    if (e.target === dragHandle || e.target.parentElement === dragHandle) {
-        isDragging = true;
-        // Reset posisi bawaan CSS jika baru pertama kali digeser
-        if (floatingTerm.style.transform === "") {
-            floatingTerm.style.left = "0px";
-            floatingTerm.style.bottom = "0px";
-            // Pindahkan ke koordinat absolute saat ini
-            const rect = floatingTerm.getBoundingClientRect();
-            xOffset = rect.left;
-            yOffset = rect.top;
-            initialX = e.touches ? e.touches[0].clientX - xOffset : e.clientX - xOffset;
-            initialY = e.touches ? e.touches[0].clientY - yOffset : e.clientY - yOffset;
-            floatingTerm.style.left = xOffset + "px";
-            floatingTerm.style.top = yOffset + "px";
-        }
-    }
-}
-
-function dragEnd(e) {
-    initialX = currentX;
-    initialY = currentY;
-    isDragging = false;
+    isDragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    
+    // Cegah teks terblokir / tergeser saat drag
+    document.body.style.userSelect = 'none'; 
+    dragHandle.setPointerCapture(e.pointerId);
 }
 
 function drag(e) {
+    if (!isDragging) return;
+    e.preventDefault(); // Cegah layar ikut ter-scroll saat kotak digeser
+
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    let newX = initialTranslateX + dx;
+    let newY = initialTranslateY + dy;
+
+    // Batasi agar kotak tidak bisa keluar dari layar
+    const maxX = window.innerWidth - floatingTerm.offsetWidth - 10;
+    const maxY = window.innerHeight - floatingTerm.offsetHeight - 10;
+    
+    newX = Math.max(10, Math.min(newX, maxX));
+    newY = Math.max(10, Math.min(newY, maxY));
+
+    floatingTerm.style.transform = `translate3d(${newX}px, ${newY}px, 0)`;
+}
+
+function dragEnd(e) {
     if (isDragging) {
-        e.preventDefault();
-        
-        if (e.type === "touchmove") {
-            currentX = e.touches[0].clientX - initialX;
-            currentY = e.touches[0].clientY - initialY;
-        } else {
-            currentX = e.clientX - initialX;
-            currentY = e.clientY - initialY;
+        isDragging = false;
+        document.body.style.userSelect = '';
+        if (e.pointerId !== undefined) {
+            dragHandle.releasePointerCapture(e.pointerId);
         }
-
-        xOffset = currentX;
-        yOffset = currentY;
-
-        floatingTerm.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
     }
 }
 
