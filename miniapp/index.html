@@ -176,12 +176,13 @@
     <!-- 2. Terminal Modal (ADB Shell - Dashboard) -->
     <div id="terminal-modal" class="sheet-backdrop hidden" style="z-index: 600;">
         <div class="sheet-content" style="height: 85vh; display: flex; flex-direction: column;">
-            <div class="detail-header" style="margin-bottom: 10px;">
+            <!-- PERBAIKAN STYLE DI SINI (justify-content: space-between) -->
+            <div class="detail-header" style="margin-bottom: 10px; justify-content: space-between; align-items: flex-start;">
                 <div class="detail-title">
                     <h2>ADB Shell</h2>
                     <p class="muted" style="margin: 0;">Eksekusi perintah jarak jauh di HP target</p>
                 </div>
-                <button class="icon-btn circle" id="btn-close-terminal">
+                <button class="icon-btn circle" id="btn-close-terminal" style="flex-shrink: 0;">
                     <span class="material-symbols-rounded">close</span>
                 </button>
             </div>
@@ -213,18 +214,18 @@
     <!-- 3. Transfer File Modal -->
     <div id="transfer-modal" class="sheet-backdrop hidden" style="z-index: 600;">
         <div class="sheet-content">
-            <div class="detail-header">
+            <div class="detail-header" style="justify-content: space-between; align-items: flex-start;">
                 <div class="detail-title">
                     <h2>Transfer File</h2>
                     <p class="muted" style="margin: 0;">File akan disimpan di /Download/Vynora/ HP target</p>
                 </div>
+                <button class="icon-btn circle" id="btn-cancel-transfer" style="flex-shrink: 0;">
+                    <span class="material-symbols-rounded">close</span>
+                </button>
             </div>
             <input type="file" id="file-input" style="display:none" onchange="handleFileUpload(event)">
             <button class="action-btn primary" style="width: 100%; padding: 20px; margin-bottom: 10px;" id="btn-pick-file">
                 <span class="material-symbols-rounded">upload_file</span> Pilih File
-            </button>
-            <button class="action-btn secondary" style="width: 100%;" id="btn-cancel-transfer">
-                Batal
             </button>
         </div>
     </div>
@@ -258,7 +259,10 @@
         <div id="floating-term" class="floating-term hidden">
             <div class="ft-header" id="ft-drag-handle">
                 <span>ADB Shell (Floating)</span>
-                <button id="btn-close-ft"><span class="material-symbols-rounded" style="font-size:18px;">close</span></button>
+                <!-- PERBAIKAN STYLE DI SINI (margin-left: auto) -->
+                <button id="btn-close-ft" style="margin-left: auto;">
+                    <span class="material-symbols-rounded" style="font-size:18px;">close</span>
+                </button>
             </div>
             <div class="ft-output" id="ft-output">
                 <div class="term-line">Vynora Shell siap...</div>
