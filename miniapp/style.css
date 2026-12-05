@@ -251,7 +251,7 @@ body {
 .action-btn.danger { background: var(--danger-bg); color: var(--danger); border-color: rgba(239,68,68,0.3); }
 
 /* ========================================================= */
-/* ==== TERMINAL UI (ADB SHELL) ==== */
+/* ==== TERMINAL UI (ADB SHELL - DASHBOARD) ==== */
 /* ========================================================= */
 .terminal-window {
     flex: 1;
@@ -338,14 +338,13 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-
 /* ========================================================= */
-/* ==== FLOATING ADB TERMINAL (DI DALAM VIEWER) ==== */
+/* ==== FLOATING ADB TERMINAL (TRANSPARAN) ==== */
 /* ========================================================= */
 .fab-adb {
     position: absolute;
     right: 20px;
-    bottom: 90px; /* Di atas tombol kontrol kamera */
+    bottom: 90px;
     z-index: 30;
     width: 50px;
     height: 50px;
@@ -360,12 +359,8 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     cursor: pointer;
     transition: transform 0.2s, background 0.2s;
 }
-.fab-adb:active {
-    transform: scale(0.9);
-}
-.fab-adb .material-symbols-rounded {
-    font-size: 26px;
-}
+.fab-adb:active { transform: scale(0.9); }
+.fab-adb .material-symbols-rounded { font-size: 26px; }
 
 .floating-term {
     position: absolute;
@@ -373,23 +368,26 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     width: 90%;
     max-width: 320px;
     height: 220px;
-    background: rgba(15, 23, 42, 0.95);
-    border: 1px solid var(--border-color);
+    
+    /* --- PERUBAHAN UTAMA DI SINI --- */
+    background: rgba(11, 17, 32, 0.65); /* Transparan 65% (video tetap tembus pandang) */
+    backdrop-filter: blur(16px);        /* Blur latar belakang agar teks terminal tetap tajam */
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    /* ------------------------------- */
+    
     border-radius: 12px;
     display: flex;
     flex-direction: column;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 10px 25px rgba(0,0,0,0.6);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
     
-    /* Posisi awal (bisa digeser) */
     left: 5%;
     bottom: 150px; 
 }
 
 .ft-header {
     padding: 8px 12px;
-    background: rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.15); /* Sedikit lebih terang agar batas header jelas */
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -397,17 +395,15 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     border-radius: 12px 12px 0 0;
     font-size: 11px;
     font-weight: 700;
-    color: var(--primary);
+    color: #fff;
     letter-spacing: 0.5px;
-    touch-action: none; /* Penting agar drag berjalan di HP */
+    touch-action: none;
 }
-.ft-header:active {
-    cursor: grabbing;
-}
+.ft-header:active { cursor: grabbing; }
 .ft-header button {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-main);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -419,16 +415,18 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     padding: 10px;
     font-family: 'Courier New', Courier, monospace;
     font-size: 11px;
-    color: var(--success);
+    color: #00FF88; /* Warna hijau neon agar kontras dengan video */
     overflow-y: auto;
     line-height: 1.4;
     word-break: break-all;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9); /* Bayangan teks agar makin mudah dibaca */
 }
+
 .ft-input-row {
     display: flex;
     padding: 6px 10px;
-    border-top: 1px solid var(--border-color);
-    background: rgba(0,0,0,0.4);
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(0,0,0,0.4); /* Area input agak gelap agar fokus */
     border-radius: 0 0 12px 12px;
     align-items: center;
 }
