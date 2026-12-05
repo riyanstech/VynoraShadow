@@ -92,7 +92,14 @@ function initProfile() {
         nameEl.textContent = fullName;
         userEl.textContent = user.username ? '@' + user.username : 'Tanpa Username';
         idEl.textContent = user.id;
-        photoEl.textContent = user.first_name.charAt(0).toUpperCase();
+        
+        // Jika Telegram memberikan URL foto (via backend/custom integration)
+        if (user.photo_url) {
+            photoEl.innerHTML = `<img src="${user.photo_url}" style="width:100%; height:100%; border-radius:14px; object-fit:cover;">`;
+        } else {
+            // Fallback ke huruf depan
+            photoEl.textContent = user.first_name.charAt(0).toUpperCase();
+        }
     } else {
         nameEl.textContent = 'Guest User';
         userEl.textContent = 'Bukan via Telegram';
@@ -142,41 +149,77 @@ async function fetchRealBattery(deviceId) {
     if (!batEl) return;
     
     try {
-        // Kirim perintah dumpsys battery
+        // Gunakan dumpsys battery (lebih stabil di berbagai versi Android)
         await fetch(`${API_BASE}/api/terminal/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 device_id: deviceId,
                 action: "shell",
-                payload: { command: "dumpsys battery | grep level" }
+                payload: { command: "dumpsys battery" }
             })
         });
 
-        // Ambil hasil
+        // Beri jeda sedikit agar server menangkap output
+        await new Promise(r => setTimeout(r, 500)); 
+
         const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=5`);
         const data = await res.json();
         
-        if (data.status === 'success') {
-            // Ekstrak angka dari output (contoh output: "  level: 85")
-            const match = data.output.match(/level:\s*(\d+)/);
+        if (data.status === 'success' && data.output) {
+            // Cari baris "level: 85"
+            const match = data.output.match(/level:\s*(\d+)/i);
+            
             if (match && match[1]) {
-                const level = parseInt(match[1], 10);
-                let icon = 'battery_full';
-                if (level <= 20) icon = 'battery_alert';
-                else if (level <= 50) icon = 'battery_3_bar';
-                else if (level <= 80) icon = 'battery_5_bar';
-                
-                batEl.innerHTML = `<span class="material-symbols-rounded">${icon}</span> ${level}%`;
+                updateBatteryUI(batEl, parseInt(match[1], 10));
             } else {
-                batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+                // Fallback: Jika parsing gagal, coba baca langsung dari file sistem
+                fallbackBattery(deviceId, batEl);
             }
         } else {
-            batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+            fallbackBattery(deviceId, batEl);
         }
     } catch (e) {
+        fallbackBattery(deviceId, batEl);
+    }
+}
+
+async function fallbackBattery(deviceId, batEl) {
+    try {
+        await fetch(`${API_BASE}/api/terminal/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                device_id: deviceId,
+                action: "shell",
+                payload: { command: "cat /sys/class/power_supply/battery/capacity" }
+            })
+        });
+        
+        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=5`);
+        const data = await res.json();
+        
+        if (data.status === 'success' && data.output) {
+            const level = parseInt(data.output.trim(), 10);
+            if (!isNaN(level)) {
+                updateBatteryUI(batEl, level);
+                return;
+            }
+        }
+        batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+    } catch (err) {
         batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
     }
+}
+
+// Helper untuk mengubah ikon dan teks baterai
+function updateBatteryUI(batEl, level) {
+    let icon = 'battery_full';
+    if (level <= 20) icon = 'battery_alert';
+    else if (level <= 50) icon = 'battery_3_bar';
+    else if (level <= 80) icon = 'battery_5_bar';
+    
+    batEl.innerHTML = `<span class="material-symbols-rounded">${icon}</span> ${level}%`;
 }
 
 async function loadDevices(showLoading = true) {
