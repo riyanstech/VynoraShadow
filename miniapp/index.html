@@ -5,24 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Vynora Shadow</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,1,0" />
     <link rel="stylesheet" href="/miniapp/style.css">
 </head>
 <body>
-    <!-- BACKGROUND EFFECTS -->
-    <div class="bg-glow bg-glow-1"></div>
-    <div class="bg-glow bg-glow-2"></div>
-
     <!-- HEADER -->
     <header class="app-header">
         <div class="header-left">
-            <div class="logo-box">
-                <span class="material-symbols-rounded">shield</span>
-            </div>
+            <div class="logo">V</div>
             <div class="header-title">
-                <h1>VYNORA</h1>
-                <p>SHADOW COMMAND</p>
+                <h1>Vynora Shadow <span class="badge-pro">PRO</span></h1>
             </div>
         </div>
         <button class="icon-btn" id="btn-refresh" title="Refresh">
@@ -34,55 +27,96 @@
     <main class="app-content">
         <!-- TAB: DEVICES -->
         <section class="tab-panel active" id="tab-devices">
-            
-            <!-- OVERVIEW CARD -->
-            <div class="overview-card">
-                <div class="ov-header">
-                    <span class="ov-label">STATUS SISTEM</span>
-                    <div class="ov-dot online"></div>
+            <div class="workspace-card">
+                <div class="ws-left">
+                    <div class="logo-large">
+                        V
+                        <div class="status-indicator online"></div>
+                    </div>
+                    <div class="ws-info">
+                        <h2>Vynora <span class="material-symbols-rounded shield-icon">verified_user</span></h2>
+                        <p id="subtitle">Memuat data...</p>
+                    </div>
                 </div>
-                <div class="ov-title" id="subtitle">Memuat jaringan...</div>
-                <div class="ov-stats">
-                    <div class="ov-stat">
-                        <span class="os-val" id="stat-total">0</span>
-                        <span class="os-label">Total</span>
-                    </div>
-                    <div class="ov-divider"></div>
-                    <div class="ov-stat">
-                        <span class="os-val text-green" id="stat-online">0</span>
-                        <span class="os-label">Online</span>
-                    </div>
-                    <div class="ov-divider"></div>
-                    <div class="ov-stat">
-                        <span class="os-val text-red" id="stat-offline">0</span>
-                        <span class="os-label">Offline</span>
-                    </div>
+                <button class="icon-btn circle" id="btn-refresh-2">
+                    <span class="material-symbols-rounded">sync</span>
+                </button>
+            </div>
+
+            <div class="summary-cards">
+                <div class="summary-card">
+                    <span class="material-symbols-rounded sc-icon total">smartphone</span>
+                    <span class="summary-num" id="stat-total">0</span>
+                    <span class="summary-label">Perangkat</span>
+                </div>
+                <div class="summary-card">
+                    <span class="material-symbols-rounded sc-icon online">sensors</span>
+                    <span class="summary-num online" id="stat-online">0</span>
+                    <span class="summary-label">Online</span>
+                </div>
+                <div class="summary-card">
+                    <span class="material-symbols-rounded sc-icon offline">wifi_off</span>
+                    <span class="summary-num offline" id="stat-offline">0</span>
+                    <span class="summary-label">Offline</span>
                 </div>
             </div>
 
-            <div class="section-header">
-                <h2>Target Terhubung</h2>
-                <span class="last-update" id="last-update"></span>
+            <div class="section-title">
+                <div class="title-left">
+                    <h2>Daftar Perangkat</h2>
+                    <span class="badge-count" id="badge-device-count">0</span>
+                </div>
+                <span class="muted" id="last-update"></span>
             </div>
 
             <div id="device-list" class="device-grid"></div>
             
-            <button class="btn-pair" id="btn-pair-new">
-                <span class="material-symbols-rounded">add_circle</span> Tautkan Perangkat Baru
+            <button class="btn-outline-dashed" id="btn-pair-new">
+                <span class="material-symbols-rounded">add</span> Tautkan Perangkat Baru
             </button>
         </section>
 
-        <!-- TAB: ACTIVITY LOG -->
+        <!-- TAB: ACTIVITY -->
         <section class="tab-panel" id="tab-activity">
-            <div class="section-header" style="margin-top: 10px;">
-                <h2>Log Aktivitas</h2>
-                <button class="btn-text" onclick="clearLogs()">Bersihkan</button>
+            <div class="section-title" style="margin-top: 10px;">
+                <div class="title-left">
+                    <h2>Log Aktivitas</h2>
+                </div>
+                <button class="btn-text-small" onclick="clearLogs()">Bersihkan</button>
+            </div>
+            <p class="muted" style="margin-top:-10px; margin-bottom: 20px;">Riwayat masuk & log eksekusi perintah</p>
+
+            <div class="activity-list" id="activity-list">
+                <!-- Log akan diisi oleh JavaScript -->
+            </div>
+        </section>
+
+        <!-- TAB: SETTINGS -->
+        <section class="tab-panel" id="tab-settings">
+            <div class="section-title" style="margin-top: 10px;">
+                <div class="title-left">
+                    <h2>Profil Pengguna</h2>
+                </div>
             </div>
             
-            <div class="activity-list" id="activity-list">
-                <div class="empty-state">
-                    <span class="material-symbols-rounded">history</span>
-                    <p>Belum ada aktivitas terekam.</p>
+            <div class="workspace-card" style="align-items: center; justify-content: flex-start; padding: 20px;">
+                <div class="ws-left">
+                    <div class="device-avatar large" id="tg-photo">?</div>
+                    <div class="ws-info">
+                        <h2 id="tg-name">Memuat...</h2>
+                        <p id="tg-username">@...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-group" style="margin-top: 20px;">
+                <div class="settings-item plain">
+                    <span>Versi Mini App</span>
+                    <span class="muted" style="color: var(--primary);">v2.4.0-shadow</span>
+                </div>
+                <div class="settings-item plain">
+                    <span>Telegram ID</span>
+                    <span class="muted" id="tg-id">-</span>
                 </div>
             </div>
         </section>
@@ -90,16 +124,15 @@
 
     <!-- BOTTOM NAVIGATION -->
     <nav class="bottom-nav" id="bottom-nav">
-        <div class="nav-container">
-            <button class="nav-item active" data-tab="devices">
-                <span class="material-symbols-rounded">grid_view</span>
-                <span>Dashboard</span>
-            </button>
-            <button class="nav-item" data-tab="activity">
-                <span class="material-symbols-rounded">receipt_long</span>
-                <span>Logs</span>
-            </button>
-        </div>
+        <button class="nav-item active" data-tab="devices">
+            <span class="material-symbols-rounded">smartphone</span><span>Perangkat</span>
+        </button>
+        <button class="nav-item" data-tab="activity">
+            <span class="material-symbols-rounded">receipt_long</span><span>Aktivitas</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+            <span class="material-symbols-rounded">settings</span><span>Setelan</span>
+        </button>
     </nav>
 
     <!-- MODALS & BOTTOM SHEETS -->
@@ -109,99 +142,32 @@
         <div class="sheet-content detail-sheet">
             <div class="drag-handle"></div>
             
-            <div class="detail-header">
-                <div class="device-avatar large" id="detail-avatar">A</div>
+            <div class="detail-header" style="margin-bottom: 24px;">
+                <div class="device-avatar large">A</div>
                 <div class="detail-title">
                     <h2 id="detail-name">Android Device</h2>
                     <div class="detail-meta">
-                        <span class="badge-status"><span class="dot"></span> TERHUBUNG</span>
+                        <span class="badge-connected">TERHUBUNG</span>
                     </div>
                 </div>
-                <button class="icon-btn close-sheet">
+                <button class="icon-btn circle close-sheet">
                     <span class="material-symbols-rounded">close</span>
                 </button>
             </div>
 
-            <!-- TELEMETRY WIDGETS -->
-            <div class="telemetry-grid">
-                <div class="telemetry-box">
-                    <div class="tb-header">
-                        <span class="material-symbols-rounded t-icon text-green" id="ico-bat">battery_full</span>
-                        <span class="tb-title">Baterai</span>
-                    </div>
-                    <div class="tb-value" id="stat-bat">--%</div>
-                </div>
-                <div class="telemetry-box">
-                    <div class="tb-header">
-                        <span class="material-symbols-rounded t-icon text-primary">hard_drive</span>
-                        <span class="tb-title">Penyimpanan</span>
-                    </div>
-                    <div class="tb-value" id="stat-storage">--</div>
-                </div>
-                <div class="telemetry-box">
-                    <div class="tb-header">
-                        <span class="material-symbols-rounded t-icon text-warning">network_check</span>
-                        <span class="tb-title">IP Address</span>
-                    </div>
-                    <div class="tb-value" id="stat-ip">--</div>
-                </div>
-            </div>
-
-            <!-- QUICK APPS -->
-            <div class="section-subtitle">Aplikasi Cepat</div>
-            <div class="quick-apps-grid">
-                <button class="qa-btn" onclick="launchApp('com.whatsapp')">
-                    <div class="qa-icon bg-wa"><span class="material-symbols-rounded">chat</span></div>
-                    <span>WhatsApp</span>
-                </button>
-                <button class="qa-btn" onclick="launchApp('org.telegram.messenger')">
-                    <div class="qa-icon bg-tg"><span class="material-symbols-rounded">send</span></div>
-                    <span>Telegram</span>
-                </button>
-                <button class="qa-btn" onclick="launchApp('com.google.android.youtube')">
-                    <div class="qa-icon bg-yt"><span class="material-symbols-rounded">play_circle</span></div>
-                    <span>YouTube</span>
-                </button>
-                <button class="qa-btn" onclick="launchApp('com.android.settings')">
-                    <div class="qa-icon bg-sys"><span class="material-symbols-rounded">settings</span></div>
-                    <span>Setelan</span>
-                </button>
-            </div>
-
-            <!-- SYSTEM CONTROLS -->
-            <div class="section-subtitle">Kontrol Cepat</div>
-            <div class="sys-controls">
-                <button class="sys-btn" onclick="runSilentCommand('input keyevent 26')">
-                    <span class="material-symbols-rounded">lock</span>
-                    <span>Kunci</span>
-                </button>
-                <button class="sys-btn" onclick="runSilentCommand('input keyevent 3')">
-                    <span class="material-symbols-rounded">home</span>
-                    <span>Home</span>
-                </button>
-                <button class="sys-btn" onclick="runSilentCommand('input keyevent 24')">
-                    <span class="material-symbols-rounded">volume_up</span>
-                    <span>Vol +</span>
-                </button>
-                <button class="sys-btn" onclick="runSilentCommand('input keyevent 25')">
-                    <span class="material-symbols-rounded">volume_down</span>
-                    <span>Vol -</span>
-                </button>
-            </div>
-
-            <!-- MAIN ACTIONS -->
+            <!-- Action Grid -->
             <div class="action-grid">
                 <button class="action-btn primary" id="btn-kontrol-layar">
-                    <span class="material-symbols-rounded">desktop_windows</span> Live Screen
+                    <span class="material-symbols-rounded">devices</span> Kontrol Layar
+                </button>
+                <button class="action-btn secondary" id="btn-transfer-file">
+                    <span class="material-symbols-rounded">folder_open</span> Transfer File
                 </button>
                 <button class="action-btn secondary" id="btn-adb-shell">
                     <span class="material-symbols-rounded">terminal</span> ADB Shell
                 </button>
-                <button class="action-btn secondary" id="btn-transfer-file">
-                    <span class="material-symbols-rounded">folder_open</span> File
-                </button>
                 <button class="action-btn danger" onclick="openHideWarning()">
-                    <span class="material-symbols-rounded">visibility_off</span> Hide
+                    <span class="material-symbols-rounded">visibility_off</span> Sembunyikan APK
                 </button>
             </div>
         </div>
@@ -212,18 +178,22 @@
         <div class="sheet-content" style="height: 85vh; display: flex; flex-direction: column;">
             <div class="detail-header" style="margin-bottom: 10px;">
                 <div class="detail-title">
-                    <h2 style="font-family: 'Rajdhani', sans-serif;">ADB Shell</h2>
+                    <h2>ADB Shell</h2>
+                    <p class="muted" style="margin: 0;">Eksekusi perintah jarak jauh di HP target</p>
                 </div>
-                <button class="icon-btn close-terminal" id="btn-close-terminal">
+                <button class="icon-btn circle" id="btn-close-terminal">
                     <span class="material-symbols-rounded">close</span>
                 </button>
             </div>
             
             <div class="filter-pills" style="margin-bottom: 10px; flex-wrap: wrap;">
-                <button class="pill active" onclick="runShellCmd('help')">Bantuan</button>
-                <button class="pill" onclick="runShellCmd('get_location')">Lokasi</button>
-                <button class="pill" onclick="runShellCmd('get_sms')">SMS</button>
+                <button class="pill" onclick="runShellCmd('help')" style="background: var(--primary); color: white;">Bantuan (Help)</button>
+                <button class="pill" onclick="runShellCmd('get_battery')">Baterai Target</button>
+                <button class="pill" onclick="runShellCmd('get_location')">Lokasi Target</button>
+                <button class="pill" onclick="runShellCmd('get_sms')">Log SMS</button>
                 <button class="pill" onclick="runShellCmd('get_contacts')">Kontak</button>
+                <button class="pill" onclick="runShellCmd('open com.whatsapp')">WhatsApp</button>
+                <button class="pill" onclick="runShellCmd('show_app')">Munculkan APK</button>
             </div>
 
             <div class="terminal-window" id="terminal-output">
@@ -233,7 +203,7 @@
             <div class="terminal-input-row">
                 <span class="term-prompt">$</span>
                 <input type="text" id="term-input" placeholder="Ketik perintah..." autocomplete="off" onkeypress="handleTerminalEnter(event)">
-                <button class="btn-send" id="btn-send-cmd">
+                <button class="btn-icon primary" id="btn-send-cmd">
                     <span class="material-symbols-rounded">send</span>
                 </button>
             </div>
@@ -246,7 +216,7 @@
             <div class="detail-header">
                 <div class="detail-title">
                     <h2>Transfer File</h2>
-                    <p class="muted" style="margin: 0;">Disimpan ke /Download/Vynora/</p>
+                    <p class="muted" style="margin: 0;">File akan disimpan di /Download/Vynora/ HP target</p>
                 </div>
             </div>
             <input type="file" id="file-input" style="display:none" onchange="handleFileUpload(event)">
@@ -265,7 +235,7 @@
             <button class="icon-btn light" id="btn-back">
                 <span class="material-symbols-rounded">arrow_back</span>
             </button>
-            <span id="viewer-title" style="font-family: 'Rajdhani', sans-serif; font-size: 18px; letter-spacing: 1px;">LIVE VIEWER</span>
+            <span id="viewer-title">Live Viewer</span>
             <button class="icon-btn light" id="btn-stop">
                 <span class="material-symbols-rounded">close</span>
             </button>
@@ -287,10 +257,7 @@
         <!-- FLOATING TERMINAL BOX -->
         <div id="floating-term" class="floating-term hidden">
             <div class="ft-header" id="ft-drag-handle">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <div class="ft-dot"></div>
-                    <span>ADB FLOATING SHELL</span>
-                </div>
+                <span>ADB Shell (Floating)</span>
                 <button id="btn-close-ft"><span class="material-symbols-rounded" style="font-size:18px;">close</span></button>
             </div>
             <div class="ft-output" id="ft-output">
@@ -322,13 +289,14 @@
             <div style="background: rgba(239, 68, 68, 0.15); width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
                 <span class="material-symbols-rounded" style="font-size: 32px; color: var(--danger);">warning</span>
             </div>
-            <h2 style="margin-bottom: 8px; font-size: 20px; font-family: 'Rajdhani', sans-serif;">Peringatan Sistem</h2>
+            <h2 style="margin-bottom: 8px; font-size: 20px;">Peringatan Sistem</h2>
             <p class="muted" style="margin-bottom: 24px; line-height: 1.6; padding: 0 10px;">
-                Fitur ini optimal pada <b>Android 10 ke bawah</b>. Pada Android 11+, peluncur sistem mungkin memblokir penyembunyian ikon. Ketik <code>show_app</code> di Terminal untuk memunculkannya kembali.
+                Fitur ini bekerja optimal pada <b>Android 10 ke bawah</b>.<br><br>
+                Pada perangkat Android 11+, peluncur sistem mungkin memblokir penyembunyian ikon. Jika ikon tidak hilang atau malah membuka Setelan, Anda dapat memunculkannya kembali dengan mengetik <code>show_app</code> di Terminal.
             </p>
             <div style="display: flex; gap: 12px;">
                 <button class="action-btn secondary" style="flex: 1; padding: 16px;" onclick="closeHideWarning()">Batal</button>
-                <button class="action-btn danger" style="flex: 1; padding: 16px;" onclick="confirmHideApp()">Sembunyikan</button>
+                <button class="action-btn danger" style="flex: 1; padding: 16px;" onclick="confirmHideApp()">Ya, Sembunyikan</button>
             </div>
         </div>
     </div>
