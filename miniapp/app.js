@@ -14,14 +14,21 @@ let currentSource = 'screen';
 let switching = false;
 
 // ==========================================
-// 1. LOG ACTIVITY SYSTEM (LOCAL STORAGE)
+// 0. BATTERY CACHE SYSTEM
+// ==========================================
+// Menyimpan level baterai di memori & localStorage agar tidak hilang saat refresh UI
+let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
+let fetchingBattery = {};
+
+// ==========================================
+// 1. LOG ACTIVITY SYSTEM
 // ==========================================
 let activityLogs = JSON.parse(localStorage.getItem('vynora_logs') || '[]');
 
 function addLog(action, description, type = 'primary') {
     const time = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     activityLogs.unshift({ action, description, time, type });
-    if (activityLogs.length > 50) activityLogs.pop(); // Max 50 log
+    if (activityLogs.length > 50) activityLogs.pop();
     localStorage.setItem('vynora_logs', JSON.stringify(activityLogs));
     renderLogs();
 }
@@ -93,11 +100,9 @@ function initProfile() {
         userEl.textContent = user.username ? '@' + user.username : 'Tanpa Username';
         idEl.textContent = user.id;
         
-        // Jika Telegram memberikan URL foto (via backend/custom integration)
         if (user.photo_url) {
             photoEl.innerHTML = `<img src="${user.photo_url}" style="width:100%; height:100%; border-radius:14px; object-fit:cover;">`;
         } else {
-            // Fallback ke huruf depan
             photoEl.textContent = user.first_name.charAt(0).toUpperCase();
         }
     } else {
@@ -143,13 +148,21 @@ function renderSkeleton() {
     }
 }
 
-// Fungsi untuk mengambil level baterai asli lewat ADB
+function getBatteryHtml(level) {
+    let icon = 'battery_full';
+    if (level <= 20) icon = 'battery_alert';
+    else if (level <= 50) icon = 'battery_3_bar';
+    else if (level <= 80) icon = 'battery_5_bar';
+    return `<span class="material-symbols-rounded">${icon}</span> ${level}%`;
+}
+
+// Fungsi mengambil baterai langsung via ADB
 async function fetchRealBattery(deviceId) {
-    const batEl = document.getElementById(`battery-${deviceId}`);
-    if (!batEl) return;
-    
+    if (fetchingBattery[deviceId]) return;
+    fetchingBattery[deviceId] = true;
+
     try {
-        // Gunakan dumpsys battery (lebih stabil di berbagai versi Android)
+        // Kirim perintah
         await fetch(`${API_BASE}/api/terminal/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -160,31 +173,30 @@ async function fetchRealBattery(deviceId) {
             })
         });
 
-        // Beri jeda sedikit agar server menangkap output
-        await new Promise(r => setTimeout(r, 500)); 
+        // Tunggu server dan HP anak memproses
+        await new Promise(r => setTimeout(r, 1500)); 
 
-        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=5`);
+        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=8`);
         const data = await res.json();
         
         if (data.status === 'success' && data.output) {
-            // Cari baris "level: 85"
             const match = data.output.match(/level:\s*(\d+)/i);
-            
             if (match && match[1]) {
-                updateBatteryUI(batEl, parseInt(match[1], 10));
-            } else {
-                // Fallback: Jika parsing gagal, coba baca langsung dari file sistem
-                fallbackBattery(deviceId, batEl);
+                updateBatteryCacheAndUI(deviceId, parseInt(match[1], 10));
+                fetchingBattery[deviceId] = false;
+                return;
             }
-        } else {
-            fallbackBattery(deviceId, batEl);
         }
+        // Jika gagal ambil dumpsys, coba fallback baca file system
+        await fallbackBattery(deviceId);
     } catch (e) {
-        fallbackBattery(deviceId, batEl);
+        await fallbackBattery(deviceId);
+    } finally {
+        fetchingBattery[deviceId] = false;
     }
 }
 
-async function fallbackBattery(deviceId, batEl) {
+async function fallbackBattery(deviceId) {
     try {
         await fetch(`${API_BASE}/api/terminal/send`, {
             method: 'POST',
@@ -196,30 +208,34 @@ async function fallbackBattery(deviceId, batEl) {
             })
         });
         
-        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=5`);
+        await new Promise(r => setTimeout(r, 1500));
+        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=8`);
         const data = await res.json();
         
         if (data.status === 'success' && data.output) {
             const level = parseInt(data.output.trim(), 10);
-            if (!isNaN(level)) {
-                updateBatteryUI(batEl, level);
+            if (!isNaN(level) && level >= 0 && level <= 100) {
+                updateBatteryCacheAndUI(deviceId, level);
                 return;
             }
         }
-        batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+        // Jika semua gagal, tampilkan strip
+        const batEl = document.getElementById(`battery-${deviceId}`);
+        if (batEl && !batteryCache[deviceId]) batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
     } catch (err) {
-        batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+        const batEl = document.getElementById(`battery-${deviceId}`);
+        if (batEl && !batteryCache[deviceId]) batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
     }
 }
 
-// Helper untuk mengubah ikon dan teks baterai
-function updateBatteryUI(batEl, level) {
-    let icon = 'battery_full';
-    if (level <= 20) icon = 'battery_alert';
-    else if (level <= 50) icon = 'battery_3_bar';
-    else if (level <= 80) icon = 'battery_5_bar';
+function updateBatteryCacheAndUI(deviceId, level) {
+    batteryCache[deviceId] = level;
+    localStorage.setItem('vynora_battery', JSON.stringify(batteryCache));
     
-    batEl.innerHTML = `<span class="material-symbols-rounded">${icon}</span> ${level}%`;
+    const batEl = document.getElementById(`battery-${deviceId}`);
+    if (batEl) {
+        batEl.innerHTML = getBatteryHtml(level);
+    }
 }
 
 async function loadDevices(showLoading = true) {
@@ -256,6 +272,15 @@ async function loadDevices(showLoading = true) {
 
         currentDevices.forEach(device => {
             const isOnline = device.status === 'online';
+            
+            // Ambil dari cache dulu, kalau tidak ada baru panggil fetch
+            let batteryHtml = `<span class="material-symbols-rounded">battery_unknown</span> ...`;
+            if (batteryCache[device.device_id] !== undefined) {
+                batteryHtml = getBatteryHtml(batteryCache[device.device_id]);
+            } else if (isOnline) {
+                fetchRealBattery(device.device_id);
+            }
+
             const card = document.createElement('div');
             card.className = 'device-card';
             card.innerHTML = `
@@ -269,7 +294,7 @@ async function loadDevices(showLoading = true) {
                     ${isOnline ? `
                     <div class="device-tags">
                         <span class="tag" id="battery-${device.device_id}">
-                            <span class="material-symbols-rounded">battery_unknown</span> ...
+                            ${batteryHtml}
                         </span>
                     </div>
                     ` : ''}
@@ -282,11 +307,6 @@ async function loadDevices(showLoading = true) {
                         <span class="material-symbols-rounded">delete</span>
                     </button>
                 </div>`;
-
-            // Tarik data baterai secara async jika online
-            if (isOnline) {
-                fetchRealBattery(device.device_id);
-            }
 
             card.onclick = (e) => {
                 if(e.target.closest('[data-action="delete"]')) return;
@@ -309,6 +329,8 @@ async function loadDevices(showLoading = true) {
                         if(res.ok) { 
                             toast('Perangkat dihapus', 'success'); 
                             addLog('Sistem', 'Menghapus perangkat ' + device.device_name, 'danger');
+                            delete batteryCache[device.device_id];
+                            localStorage.setItem('vynora_battery', JSON.stringify(batteryCache));
                             loadDevices(); 
                         }
                         else toast('Gagal menghapus', 'error');
@@ -654,7 +676,6 @@ function stopViewing(silent = false) {
     document.getElementById('viewer-view').classList.add('hidden');
     document.getElementById('bottom-nav').classList.remove('hidden');
     
-    // Sembunyikan floating terminal saat keluar viewer
     document.getElementById('floating-term').classList.add('hidden');
     
     if (!silent) {
@@ -719,7 +740,6 @@ const ftInput = document.getElementById('ft-input');
 const btnFtSend = document.getElementById('btn-ft-send');
 const ftOutput = document.getElementById('ft-output');
 
-// Buka/Tutup Terminal Melayang
 fabAdb.onclick = () => {
     floatingTerm.classList.toggle('hidden');
     if (!floatingTerm.classList.contains('hidden')) {
@@ -732,7 +752,6 @@ btnCloseFt.onclick = () => {
     floatingTerm.classList.add('hidden');
 };
 
-// Eksekusi Perintah di Terminal Melayang
 async function executeFloatingTerminal() {
     const cmd = ftInput.value.trim();
     if (!cmd) return;
@@ -789,7 +808,6 @@ async function executeFloatingTerminal() {
     }
 }
 
-// Trigger dari keyboard / tombol
 ftInput.addEventListener('keypress', (e) => {
     if (e.key === 'Enter') executeFloatingTerminal();
 });
@@ -800,7 +818,6 @@ btnFtSend.onclick = executeFloatingTerminal;
 // ==========================================
 let isDragging = false;
 let startX = 0, startY = 0;
-let currentTranslateX = 0, currentTranslateY = 0;
 let initialTranslateX = 0, initialTranslateY = 0;
 
 const dragHandle = document.getElementById('ft-drag-handle');
@@ -814,14 +831,11 @@ function dragStart(e) {
 
     if (floatingTerm.style.transform === "") {
         const rect = floatingTerm.getBoundingClientRect();
-        
         floatingTerm.style.left = "0px";
         floatingTerm.style.top = "0px";
         floatingTerm.style.bottom = "auto";
-        
         initialTranslateX = rect.left;
         initialTranslateY = rect.top;
-        
         floatingTerm.style.transform = `translate3d(${initialTranslateX}px, ${initialTranslateY}px, 0)`;
     } else {
         const transformMatrix = new DOMMatrixReadOnly(window.getComputedStyle(floatingTerm).transform);
@@ -832,7 +846,6 @@ function dragStart(e) {
     isDragging = true;
     startX = e.clientX;
     startY = e.clientY;
-    
     document.body.style.userSelect = 'none'; 
     dragHandle.setPointerCapture(e.pointerId);
 }
