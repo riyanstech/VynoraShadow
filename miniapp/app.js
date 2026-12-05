@@ -83,7 +83,7 @@ document.querySelectorAll('.nav-item').forEach(btn => {
 
 document.querySelector('.close-sheet').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
-    document.body.style.overflow = ''; // Kembalikan scroll body
+    document.body.style.overflow = ''; 
 };
 
 // ==========================================
@@ -176,7 +176,6 @@ async function loadDevices(showLoading = true) {
             let batteryHtml = `<span class="material-symbols-rounded" style="font-size:12px;">battery_unknown</span> -`;
             const cached = batteryCache[device.device_id];
             
-            // UPDATE DISINI: 300000 ms = 5 Menit
             if (cached && (Date.now() - cached.time < 300000)) {
                 batteryHtml = getBatteryHtml(cached.level);
             } else if (isOnline) {
@@ -208,7 +207,6 @@ async function loadDevices(showLoading = true) {
                     </button>
                 </div>`;
 
-            // UPDATE DISINI: 300000 ms = 5 Menit
             if (isOnline && (!cached || Date.now() - cached.time >= 300000)) {
                 fetchDeviceBattery(device.device_id).then(level => {
                     const batEl = document.getElementById(`battery-${device.device_id}`);
@@ -234,7 +232,7 @@ async function loadDevices(showLoading = true) {
                 currentSource = device.source || 'screen';
                 
                 document.getElementById('detail-sheet').classList.remove('hidden');
-                document.body.style.overflow = 'hidden'; // Cegah layar ikut naik saat keyboard muncul
+                document.body.style.overflow = 'hidden'; 
                 try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
             };
 
@@ -332,7 +330,6 @@ document.getElementById('btn-adb-shell').onclick = () => {
     document.getElementById('terminal-modal').classList.remove('hidden');
     document.getElementById('terminal-output').innerHTML = '<div class="term-line">Vynora Shell v1.0 (Ketik perintah di bawah)</div>';
     
-    // Fix layar agar tidak terangkat
     document.body.style.overflow = 'hidden'; 
     
     setTimeout(() => {
@@ -343,7 +340,7 @@ document.getElementById('btn-adb-shell').onclick = () => {
 
 document.getElementById('btn-close-terminal').onclick = () => {
     document.getElementById('terminal-modal').classList.add('hidden');
-    document.body.style.overflow = ''; // Kembalikan scroll
+    document.body.style.overflow = ''; 
 };
 
 window.handleTerminalEnter = (e) => {
@@ -357,7 +354,6 @@ window.runShellCmd = (cmd) => {
     executeTerminal();
 };
 
-// Deteksi Keyboard Muncul (Untuk fix bug tertutup keyboard)
 if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
         const termOut = document.getElementById('terminal-output');
@@ -405,13 +401,14 @@ async function executeTerminal() {
             if (!cleanOutput || cleanOutput.trim() === "") {
                 cleanOutput = "Perintah dieksekusi, tetapi tidak ada data yang ditemukan.";
             }
-            out.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput).replace(/\n/g, '<br>')}</div>`;
+            // Biarkan pre-wrap CSS yang mengatur spasinya
+            out.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput)}</div>`;
         } else {
             let errorMsg = data.output;
             if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Gagal")) {
                 errorMsg = "Error: " + errorMsg;
             }
-            out.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg).replace(/\n/g, '<br>')}</div>`;
+            out.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg)}</div>`;
         }
     } catch (e) {
         if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
@@ -729,7 +726,6 @@ const ftOutput = document.getElementById('ft-output');
 fabAdb.onclick = () => {
     floatingTerm.classList.toggle('hidden');
     if (!floatingTerm.classList.contains('hidden')) {
-        // Reset posisi melayang agar tidak terpotong keyboard
         floatingTerm.style.transform = '';
         floatingTerm.style.bottom = '150px';
         floatingTerm.style.left = '5%';
@@ -741,13 +737,11 @@ fabAdb.onclick = () => {
 
 btnCloseFt.onclick = () => {
     floatingTerm.classList.add('hidden');
-    document.body.style.overflow = ''; // Kembalikan scroll
+    document.body.style.overflow = ''; 
 };
 
-// Deteksi saat input floating diklik (Keyboard muncul)
 ftInput.addEventListener('focus', () => {
     document.body.style.overflow = 'hidden';
-    // Jika keyboard muncul dan menutupi terminal, geser terminal ke atas
     if (window.visualViewport) {
         const viewportHeight = window.visualViewport.height;
         const termRect = floatingTerm.getBoundingClientRect();
@@ -802,13 +796,13 @@ async function executeFloatingTerminal() {
             if (!cleanOutput || cleanOutput.trim() === "") {
                 cleanOutput = "Sukses tanpa output.";
             }
-            ftOutput.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput).replace(/\n/g, '<br>')}</div>`;
+            ftOutput.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput)}</div>`;
         } else {
             let errorMsg = data.output;
             if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Gagal")) {
                 errorMsg = "Error: " + errorMsg;
             }
-            ftOutput.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg).replace(/\n/g, '<br>')}</div>`;
+            ftOutput.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg)}</div>`;
         }
     } catch (e) {
         if(document.getElementById('ft-loading')) document.getElementById('ft-loading').remove();
