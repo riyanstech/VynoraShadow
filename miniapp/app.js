@@ -14,7 +14,7 @@ let currentSource = 'screen';
 let switching = false;
 
 // ==========================================
-// 0. CACHE BATERAI SYSTEM (10 MENIT)
+// 0. CACHE BATERAI SYSTEM (5 MENIT)
 // ==========================================
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 
@@ -176,8 +176,8 @@ async function loadDevices(showLoading = true) {
             let batteryHtml = `<span class="material-symbols-rounded" style="font-size:12px;">battery_unknown</span> -`;
             const cached = batteryCache[device.device_id];
             
-            // KEMBALI KE 10 MENIT (600.000 ms)
-            if (cached && (Date.now() - cached.time < 600000)) {
+            // UPDATE DISINI: 300000 ms = 5 Menit
+            if (cached && (Date.now() - cached.time < 300000)) {
                 batteryHtml = getBatteryHtml(cached.level);
             } else if (isOnline) {
                 batteryHtml = `<span class="material-symbols-rounded" style="font-size:12px;">battery_unknown</span> ...`;
@@ -208,8 +208,8 @@ async function loadDevices(showLoading = true) {
                     </button>
                 </div>`;
 
-            // KEMBALI KE 10 MENIT (600.000 ms)
-            if (isOnline && (!cached || Date.now() - cached.time >= 600000)) {
+            // UPDATE DISINI: 300000 ms = 5 Menit
+            if (isOnline && (!cached || Date.now() - cached.time >= 300000)) {
                 fetchDeviceBattery(device.device_id).then(level => {
                     const batEl = document.getElementById(`battery-${device.device_id}`);
                     if (batEl) {
@@ -360,7 +360,6 @@ window.runShellCmd = (cmd) => {
 // Deteksi Keyboard Muncul (Untuk fix bug tertutup keyboard)
 if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
-        // Scroll ke bawah saat keyboard muncul agar input tidak tertutup
         const termOut = document.getElementById('terminal-output');
         const ftOut = document.getElementById('ft-output');
         if (termOut) termOut.scrollTop = termOut.scrollHeight;
@@ -759,10 +758,8 @@ ftInput.addEventListener('focus', () => {
             let newY = transformMatrix.m42 - offset;
             
             if (transformMatrix.m42 === 0) {
-                // Jika belum di drag
                 floatingTerm.style.bottom = `calc(150px + ${offset}px)`;
             } else {
-                // Jika sudah di drag (pakai transform)
                 if (newY < 10) newY = 10;
                 floatingTerm.style.transform = `translate3d(${transformMatrix.m41}px, ${newY}px, 0)`;
             }
@@ -880,7 +877,6 @@ function drag(e) {
     let newY = initialTranslateY + dy;
 
     const maxX = window.innerWidth - floatingTerm.offsetWidth - 10;
-    // Batasi agar tidak bisa ditarik menembus keyboard
     const maxY = (window.visualViewport ? window.visualViewport.height : window.innerHeight) - floatingTerm.offsetHeight - 10;
     
     newX = Math.max(10, Math.min(newX, maxX));
