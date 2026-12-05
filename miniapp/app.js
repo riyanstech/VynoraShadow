@@ -397,14 +397,13 @@ async function executeTerminal() {
         if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
         
         if (data.status === 'success') {
-            let cleanOutput = data.output.replace(/^Error:\s*/, '');
+            let cleanOutput = data.output.replace(/^Error:\s*/, '').replace(/\r/g, '');
             if (!cleanOutput || cleanOutput.trim() === "") {
                 cleanOutput = "Perintah dieksekusi, tetapi tidak ada data yang ditemukan.";
             }
-            // Biarkan pre-wrap CSS yang mengatur spasinya
             out.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput)}</div>`;
         } else {
-            let errorMsg = data.output;
+            let errorMsg = data.output.replace(/\r/g, '');
             if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Gagal")) {
                 errorMsg = "Error: " + errorMsg;
             }
@@ -662,7 +661,7 @@ function stopViewing(silent = false) {
     document.getElementById('bottom-nav').classList.remove('hidden');
     
     document.getElementById('floating-term').classList.add('hidden');
-    document.body.style.overflow = ''; // Kembalikan scroll
+    document.body.style.overflow = ''; 
     
     if (!silent) {
         logActivity('Live Viewer', 'Sesi dihentikan', 'danger');
@@ -792,13 +791,13 @@ async function executeFloatingTerminal() {
         if(document.getElementById('ft-loading')) document.getElementById('ft-loading').remove();
 
         if (data.status === 'success') {
-            let cleanOutput = data.output.replace(/^Error:\s*/, '');
+            let cleanOutput = data.output.replace(/^Error:\s*/, '').replace(/\r/g, '');
             if (!cleanOutput || cleanOutput.trim() === "") {
                 cleanOutput = "Sukses tanpa output.";
             }
             ftOutput.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput)}</div>`;
         } else {
-            let errorMsg = data.output;
+            let errorMsg = data.output.replace(/\r/g, '');
             if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Gagal")) {
                 errorMsg = "Error: " + errorMsg;
             }
