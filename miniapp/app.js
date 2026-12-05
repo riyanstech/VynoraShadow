@@ -14,9 +14,9 @@ let currentSource = 'screen';
 let switching = false;
 
 // ==========================================
-// 0. BATTERY CACHE SYSTEM
+// 0. BATTERY CACHE SYSTEM (DIPERBARUI)
 // ==========================================
-// Menyimpan level baterai di memori & localStorage agar tidak hilang saat refresh UI
+// Menyimpan level baterai beserta timestamp agar bisa kedaluwarsa
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 let fetchingBattery = {};
 
@@ -130,7 +130,7 @@ document.querySelector('.close-sheet').onclick = () => {
 };
 
 // ==========================================
-// 4. DEVICES LOADING & BATTERY FETCHING
+// 4. DEVICES LOADING & BATTERY FETCHING (DIPERBARUI)
 // ==========================================
 function renderSkeleton() {
     const list = document.getElementById('device-list');
@@ -156,13 +156,13 @@ function getBatteryHtml(level) {
     return `<span class="material-symbols-rounded">${icon}</span> ${level}%`;
 }
 
-// Fungsi mengambil baterai langsung via ADB
+// Fungsi mengambil baterai dengan sistem Polling (Tanya berulang kali)
 async function fetchRealBattery(deviceId) {
     if (fetchingBattery[deviceId]) return;
     fetchingBattery[deviceId] = true;
 
     try {
-        // Kirim perintah
+        // 1. Kirim perintah ke HP target
         await fetch(`${API_BASE}/api/terminal/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -173,22 +173,27 @@ async function fetchRealBattery(deviceId) {
             })
         });
 
-        // Tunggu server dan HP anak memproses
-        await new Promise(r => setTimeout(r, 1500)); 
-
-        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=8`);
-        const data = await res.json();
-        
-        if (data.status === 'success' && data.output) {
-            const match = data.output.match(/level:\s*(\d+)/i);
-            if (match && match[1]) {
-                updateBatteryCacheAndUI(deviceId, parseInt(match[1], 10));
-                fetchingBattery[deviceId] = false;
-                return;
+        // 2. Polling hasil (Coba hingga 4 kali, jeda 1 detik)
+        let success = false;
+        for (let i = 0; i < 4; i++) {
+            await new Promise(r => setTimeout(r, 1000)); 
+            const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=3`);
+            const data = await res.json();
+            
+            if (data.status === 'success' && typeof data.output === 'string') {
+                const match = data.output.match(/level:\s*(\d+)/i);
+                if (match && match[1]) {
+                    updateBatteryCacheAndUI(deviceId, parseInt(match[1], 10));
+                    success = true;
+                    break;
+                }
             }
         }
-        // Jika gagal ambil dumpsys, coba fallback baca file system
-        await fallbackBattery(deviceId);
+        
+        // 3. Jika dumpsys gagal, coba Fallback ke file system
+        if (!success) {
+            await fallbackBattery(deviceId);
+        }
     } catch (e) {
         await fallbackBattery(deviceId);
     } finally {
@@ -208,28 +213,32 @@ async function fallbackBattery(deviceId) {
             })
         });
         
-        await new Promise(r => setTimeout(r, 1500));
-        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=8`);
-        const data = await res.json();
-        
-        if (data.status === 'success' && data.output) {
-            const level = parseInt(data.output.trim(), 10);
-            if (!isNaN(level) && level >= 0 && level <= 100) {
-                updateBatteryCacheAndUI(deviceId, level);
-                return;
+        for (let i = 0; i < 3; i++) {
+            await new Promise(r => setTimeout(r, 1000));
+            const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=3`);
+            const data = await res.json();
+            
+            if (data.status === 'success' && typeof data.output === 'string') {
+                const level = parseInt(data.output.trim(), 10);
+                if (!isNaN(level) && level >= 0 && level <= 100) {
+                    updateBatteryCacheAndUI(deviceId, level);
+                    return;
+                }
             }
         }
+        
         // Jika semua gagal, tampilkan strip
         const batEl = document.getElementById(`battery-${deviceId}`);
-        if (batEl && !batteryCache[deviceId]) batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+        if (batEl) batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
     } catch (err) {
         const batEl = document.getElementById(`battery-${deviceId}`);
-        if (batEl && !batteryCache[deviceId]) batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+        if (batEl) batEl.innerHTML = `<span class="material-symbols-rounded">battery_unknown</span> -`;
     }
 }
 
 function updateBatteryCacheAndUI(deviceId, level) {
-    batteryCache[deviceId] = level;
+    // Simpan beserta timestamp untuk sistem kedaluwarsa
+    batteryCache[deviceId] = { level: level, time: Date.now() };
     localStorage.setItem('vynora_battery', JSON.stringify(batteryCache));
     
     const batEl = document.getElementById(`battery-${deviceId}`);
@@ -273,11 +282,16 @@ async function loadDevices(showLoading = true) {
         currentDevices.forEach(device => {
             const isOnline = device.status === 'online';
             
-            // Ambil dari cache dulu, kalau tidak ada baru panggil fetch
-            let batteryHtml = `<span class="material-symbols-rounded">battery_unknown</span> ...`;
-            if (batteryCache[device.device_id] !== undefined) {
-                batteryHtml = getBatteryHtml(batteryCache[device.device_id]);
+            // Cek Cache Baterai (Kedaluwarsa 10 Menit)
+            let batteryHtml = `<span class="material-symbols-rounded">battery_unknown</span> -`;
+            const cachedData = batteryCache[device.device_id];
+            
+            // Jika ada cache dan umurnya kurang dari 10 menit (600.000 ms)
+            if (cachedData && (Date.now() - cachedData.time < 600000)) {
+                batteryHtml = getBatteryHtml(cachedData.level);
             } else if (isOnline) {
+                batteryHtml = `<span class="material-symbols-rounded">battery_unknown</span> ...`;
+                // Panggil fungsi fetch baterai secara async (background)
                 fetchRealBattery(device.device_id);
             }
 
