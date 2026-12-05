@@ -294,8 +294,16 @@ body {
     border-radius: var(--radius-md); padding: 12px;
     font-family: 'Courier New', Courier, monospace; font-size: 12px;
     color: #10b981; overflow-y: auto; margin-bottom: 10px; line-height: 1.5;
+    white-space: pre-wrap; /* KUNCI: Mempertahankan spasi ganda */
+    word-break: break-word; /* Mencegah teks kepanjangan keluar layar */
 }
-.term-line { margin-bottom: 6px; word-break: break-all; }
+
+.term-line { 
+    margin-bottom: 6px; 
+    white-space: pre-wrap; /* Mempertahankan format asli */
+    word-break: break-word; 
+    tab-size: 4; /* Membuat jarak tab sejajar */
+}
 .term-prompt { color: #3b82f6; font-weight: bold; margin-right: 6px; }
 .term-muted { color: #64748b; font-style: italic; }
 .term-error { color: #ef4444; }
