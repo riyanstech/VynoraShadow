@@ -15,13 +15,20 @@ API_BASE_URL = settings.BASE_URL.rstrip("/")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
-        [InlineKeyboardButton("📱 Buka Dashboard", web_app=WebAppInfo(url=API_BASE_URL))],
-        [InlineKeyboardButton("➕ Pairing Perangkat Baru", callback_data="pair_new")],
-        [InlineKeyboardButton("ℹ️ Bantuan", callback_data="help")],
+        [InlineKeyboardButton("📱 Open Dashboard", web_app=WebAppInfo(url=API_BASE_URL))],
+        [InlineKeyboardButton("🔗 Link New Target", callback_data="pair_new")],
+        [InlineKeyboardButton("📖 Documentation", callback_data="help")],
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
+    
+    welcome_text = (
+        "🛡️ *Welcome to Vynora Shadow*\n\n"
+        "Manage your connected devices seamlessly and securely from one unified dashboard.\n\n"
+        "Please select an option below to get started:"
+    )
+    
     await update.message.reply_text(
-        "Selamat datang di *Vynora Remote*.\nSilakan pilih menu di bawah ini:",
+        welcome_text,
         reply_markup=reply_markup,
         parse_mode="Markdown",
     )
@@ -33,7 +40,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if query.data == "pair_new":
         parent_id = str(query.from_user.id)
-        msg = await query.message.reply_text("⏳ Sedang membuat QR Code...")
+        msg = await query.message.reply_text("⏳ *Generating secure token...*", parse_mode="Markdown")
 
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
@@ -46,6 +53,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if data.get("status") == "success":
                 pairing_url = data["url"]
 
+                # Generate QR Code
                 qr = qrcode.QRCode(version=1, box_size=10, border=4)
                 qr.add_data(pairing_url)
                 qr.make(fit=True)
@@ -56,30 +64,41 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 bio.seek(0)
 
                 await msg.delete()
+                
+                caption_text = (
+                    "🔒 *Target Device Pairing*\n\n"
+                    "Scan the QR code below using the *Target Device* to establish a secure connection.\n\n"
+                    f"🔗 *Manual Link:*\n`{pairing_url}`\n\n"
+                    "⏳ _Note: This secure token will expire in 10 minutes._"
+                )
+                
                 await query.message.reply_photo(
                     photo=bio,
-                    caption=(
-                        "Pindai QR Code ini menggunakan HP Anak Anda.\n\n"
-                        f"Link manual: {pairing_url}\n\n"
-                        "Token berlaku 10 menit."
-                    ),
+                    caption=caption_text,
+                    parse_mode="Markdown"
                 )
             else:
                 await msg.edit_text(
-                    "❌ Gagal membuat token. Pastikan URL Vercel benar."
+                    "❌ *System Error*\nFailed to generate pairing token. Please verify the server configuration.",
+                    parse_mode="Markdown"
                 )
         except Exception as e:
             logger.error("Error pairing: %s", e, exc_info=True)
-            await msg.edit_text("❌ Terjadi kesalahan sistem. Coba lagi nanti.")
+            await msg.edit_text(
+                "❌ *Connection Error*\nUnable to reach the server. Please try again later.",
+                parse_mode="Markdown"
+            )
 
     elif query.data == "help":
         help_text = (
-            "*Panduan Vynora Remote:*\n\n"
-            "1. Klik 'Pairing Perangkat Baru'.\n"
-            "2. Scan QR Code yang muncul dengan HP Anak.\n"
-            "3. Di HP Anak, klik 'Setujui' dan 'Mulai Berbagi Layar'.\n"
-            "4. Buka Dashboard untuk melihat layar.\n\n"
-            "*Catatan: HP Anak harus menggunakan browser yang mendukung Screen Capture "
-            "(seperti Kiwi Browser).*"
+            "📖 *Vynora Shadow - Quick Guide*\n\n"
+            "1️⃣ *Link a Device:*\n"
+            "Click 'Link New Target' and scan the generated QR code using the Target Device.\n\n"
+            "2️⃣ *Grant Permissions:*\n"
+            "Ensure the Target Device grants all required permissions (Screen Share, GPS, SMS, etc.) for full functionality.\n\n"
+            "3️⃣ *Access Dashboard:*\n"
+            "Open the Dashboard to access live viewing, ADB terminal, and file transfer features.\n\n"
+            "💡 *System Note:*\n"
+            "For optimal screen capturing, ensure the Target Device is using a WebRTC-compatible browser."
         )
         await query.message.reply_text(help_text, parse_mode="Markdown")
