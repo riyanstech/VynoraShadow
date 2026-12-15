@@ -13,9 +13,6 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
-// ==========================================
-// 0. CACHE BATERAI SYSTEM (5 MENIT)
-// ==========================================
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 
 function getHeaders() {
@@ -37,9 +34,6 @@ function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// ==========================================
-// 1. PROFILE SETUP
-// ==========================================
 function initProfile() {
     const nameEl = document.getElementById('tg-name');
     const userEl = document.getElementById('tg-username');
@@ -68,9 +62,6 @@ function initProfile() {
     }
 }
 
-// ==========================================
-// 2. NAVIGATION & UI
-// ==========================================
 document.querySelectorAll('.nav-item').forEach(btn => {
     btn.onclick = () => {
         document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -86,9 +77,6 @@ document.querySelector('.close-sheet').onclick = () => {
     document.body.style.overflow = '';
 };
 
-// ==========================================
-// 3. DEVICES LOADING & RENDERING
-// ==========================================
 function renderSkeleton() {
     const list = document.getElementById('device-list');
     list.innerHTML = '';
@@ -260,9 +248,6 @@ async function loadDevices(showLoading = true) {
     }
 }
 
-// ==========================================
-// 4. SILENT COMMAND HELPER
-// ==========================================
 async function sendSilentCommand(deviceId, cmd) {
     try {
         await fetch(`${API_BASE}/api/terminal/send`, {
@@ -278,9 +263,6 @@ async function sendSilentCommand(deviceId, cmd) {
     }
 }
 
-// ==========================================
-// 5. ACTIVITY LOG SYSTEM
-// ==========================================
 function logActivity(title, desc, type = 'primary') {
     let logs = JSON.parse(localStorage.getItem('vynora_logs') || '[]');
     const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
@@ -322,9 +304,6 @@ function clearLogs() {
     toast('Log cleared', 'success');
 }
 
-// ==========================================
-// 6. MODAL & C2 (ADB SHELL / FILE)
-// ==========================================
 document.getElementById('btn-adb-shell').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     document.getElementById('terminal-modal').classList.remove('hidden');
@@ -420,7 +399,6 @@ async function executeTerminal() {
     }
 }
 
-// --- HIDE APK WARNING MODAL ---
 window.openHideWarning = function() {
     document.getElementById('detail-sheet').classList.add('hidden');
     document.getElementById('hide-warning-modal').classList.remove('hidden');
@@ -439,7 +417,6 @@ window.confirmHideApp = function() {
     runShellCmd('hide_app');
 };
 
-// --- FILE TRANSFER ---
 document.getElementById('btn-transfer-file').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     document.getElementById('transfer-modal').classList.remove('hidden');
@@ -485,12 +462,7 @@ window.handleFileUpload = function(event) {
     reader.readAsDataURL(file);
 };
 
-// ==========================================
-// 7. AUDIO CONTROLS
-// ==========================================
-
 function showAudioUnlockOverlay() {
-    // Remove existing overlay first
     const existing = document.getElementById('audio-unlock-overlay');
     if (existing) existing.remove();
 
@@ -505,36 +477,39 @@ function showAudioUnlockOverlay() {
         </div>
     `;
     overlay.onclick = () => {
-        const videoEl = document.getElementById('remote-video');
-        videoEl.muted = false;
-        videoEl.volume = 1.0;
-        videoEl.play().then(() => {
+        const audioEl = document.getElementById('remote-audio');
+        if (audioEl) {
+            audioEl.muted = false;
+            audioEl.volume = 1.0;
+            audioEl.play().then(() => {
+                overlay.remove();
+                const icon = document.getElementById('audio-icon');
+                if (icon) icon.textContent = 'volume_up';
+                toast('Audio enabled', 'success');
+            }).catch(e => {
+                console.error('Audio unlock failed:', e);
+                toast('Still blocked. Please check browser permissions.', 'error');
+            });
+        } else {
             overlay.remove();
-            const icon = document.getElementById('audio-icon');
-            if (icon) icon.textContent = 'volume_up';
-            toast('Audio enabled', 'success');
-        }).catch(e => {
-            console.error('Audio unlock failed:', e);
-            toast('Still blocked. Please check browser permissions.', 'error');
-        });
+        }
     };
     document.body.appendChild(overlay);
 }
 
 document.getElementById('btn-audio-toggle').onclick = () => {
-    const videoEl = document.getElementById('remote-video');
-    if (!videoEl || !videoEl.srcObject) {
-        toast('No active stream', 'info');
+    const audioEl = document.getElementById('remote-audio');
+    if (!audioEl || !audioEl.srcObject) {
+        toast('No active audio', 'info');
         return;
     }
-    videoEl.muted = !videoEl.muted;
+    audioEl.muted = !audioEl.muted;
     const icon = document.getElementById('audio-icon');
-    if (icon) icon.textContent = videoEl.muted ? 'volume_off' : 'volume_up';
+    if (icon) icon.textContent = audioEl.muted ? 'volume_off' : 'volume_up';
     try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
-    toast(videoEl.muted ? 'Audio muted' : 'Audio enabled', 'info');
+    toast(audioEl.muted ? 'Audio muted' : 'Audio enabled', 'info');
 };
 
-// Child-side mic control via signaling (disables mic at source)
 window.muteChildAudio = async function(mute) {
     if (!currentDeviceId) {
         toast('No device selected', 'error');
@@ -554,9 +529,6 @@ window.muteChildAudio = async function(mute) {
     }
 };
 
-// ==========================================
-// 8. WEBRTC VIEWER LOGIC
-// ==========================================
 document.getElementById('btn-kontrol-layar').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     const device = currentDevices.find(d => d.device_id === currentDeviceId);
@@ -579,7 +551,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     document.getElementById('viewer-view').classList.remove('hidden');
     document.getElementById('bottom-nav').classList.add('hidden');
 
-    // Reset audio icon
     const audioIcon = document.getElementById('audio-icon');
     if (audioIcon) audioIcon.textContent = 'volume_up';
 
@@ -592,8 +563,14 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
     const videoEl = document.getElementById('remote-video');
     videoEl.srcObject = null;
-    videoEl.muted = false;
-    videoEl.volume = 1.0;
+    videoEl.muted = true;
+
+    const audioEl = document.getElementById('remote-audio');
+    if (audioEl) {
+        audioEl.srcObject = null;
+        audioEl.muted = false;
+        audioEl.volume = 1.0;
+    }
 
     let videoTrackReceived = false;
     const thisSession = { closed: false };
@@ -640,44 +617,54 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             rtcpMuxPolicy: "require", bundlePolicy: "max-bundle"
         });
 
-        // ===== TRACK HANDLING (VIDEO + AUDIO) =====
         peerConnection.ontrack = (event) => {
             const stream = event.streams[0];
-            if (!stream) return;
+            const track = event.track;
+            const kind = track.kind;
 
-            // Ensure audio is enabled — barge into the stream
-            if (videoEl.srcObject !== stream) {
-                videoEl.srcObject = stream;
-                videoEl.muted = false;
-                videoEl.volume = 1.0;
+            console.log(`ontrack: kind=${kind}, id=${track.id}, muted=${track.muted}, enabled=${track.enabled}`);
 
-                videoEl.play().then(() => {
-                    loader.style.display = 'none';
-                }).catch(e => {
-                    console.log("Autoplay blocked:", e);
-                    // Show unlock overlay if audio can't play
-                    showAudioUnlockOverlay();
-                });
-            }
-
-            if (event.track.kind === 'video') {
+            if (kind === 'video') {
                 videoTrackReceived = true;
                 if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
-                const track = stream.getVideoTracks()[0];
-                if (track) {
-                    const s = track.getSettings();
-                    const c = document.getElementById('video-container');
-                    c.classList.remove('portrait', 'landscape');
-                    c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
+
+                videoEl.srcObject = stream;
+                videoEl.muted = true;
+                videoEl.play().then(() => {
+                    loader.style.display = 'none';
+                }).catch(e => console.log("Video play blocked:", e));
+
+                const s = track.getSettings();
+                const c = document.getElementById('video-container');
+                c.classList.remove('portrait', 'landscape');
+                c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
+
+            } else if (kind === 'audio') {
+                const audioStream = new MediaStream([track]);
+                if (audioEl) {
+                    audioEl.srcObject = audioStream;
+                    audioEl.muted = false;
+                    audioEl.volume = 1.0;
+
+                    audioEl.play().then(() => {
+                        console.log('Audio playing successfully');
+                        if (audioIcon) audioIcon.textContent = 'volume_up';
+                        logActivity('Audio', 'Audio stream connected', 'success');
+                    }).catch(e => {
+                        console.log("Audio autoplay blocked:", e);
+                        showAudioUnlockOverlay();
+                    });
                 }
-            } else if (event.track.kind === 'audio') {
-                // Audio track arrived — ensure audio not muted
-                videoEl.muted = false;
-                videoEl.volume = 1.0;
-                if (videoEl.paused) {
-                    videoEl.play().catch(() => showAudioUnlockOverlay());
-                }
-                logActivity('Audio', 'Audio stream connected', 'success');
+
+                track.onmute = () => {
+                    console.log('Audio track muted (remote)');
+                    if (audioIcon) audioIcon.textContent = 'volume_off';
+                };
+                track.onunmute = () => {
+                    console.log('Audio track unmuted (remote)');
+                    if (audioIcon) audioIcon.textContent = 'volume_up';
+                    if (audioEl) audioEl.play().catch(e => showAudioUnlockOverlay());
+                };
             }
         };
 
@@ -757,11 +744,14 @@ function stopViewing(silent = false) {
     if (videoEl) {
         videoEl.pause();
         videoEl.srcObject = null;
-        videoEl.muted = false;
-        videoEl.volume = 1.0;
     }
 
-    // Clean up audio overlay & icon
+    const audioEl = document.getElementById('remote-audio');
+    if (audioEl) {
+        audioEl.pause();
+        audioEl.srcObject = null;
+    }
+
     const overlay = document.getElementById('audio-unlock-overlay');
     if (overlay) overlay.remove();
     const audioIcon = document.getElementById('audio-icon');
@@ -822,9 +812,6 @@ document.getElementById('btn-stop').onclick = () => stopViewing();
 document.getElementById('btn-refresh').onclick = () => { loadDevices(); try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {} };
 document.getElementById('btn-pair-new').onclick = () => tg.close();
 
-// ==========================================
-// 9. FLOATING ADB TERMINAL LOGIC
-// ==========================================
 const fabAdb = document.getElementById('btn-floating-adb');
 const floatingTerm = document.getElementById('floating-term');
 const btnCloseFt = document.getElementById('btn-close-ft');
@@ -929,9 +916,6 @@ ftInput.addEventListener('keypress', (e) => {
 });
 btnFtSend.onclick = executeFloatingTerminal;
 
-// ==========================================
-// 10. FLOATING TERMINAL DRAG & DROP
-// ==========================================
 let isDragging = false;
 let startX = 0, startY = 0;
 let initialTranslateX = 0, initialTranslateY = 0;
@@ -998,9 +982,6 @@ function dragEnd(e) {
     }
 }
 
-// ==========================================
-// 11. INITIALIZATION
-// ==========================================
 initProfile();
 renderLogs();
 loadDevices();
