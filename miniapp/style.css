@@ -3,17 +3,17 @@
     --bg-card: #151e2e;
     --bg-card-hover: #1e293b;
     --border-color: rgba(255, 255, 255, 0.08);
-    
+
     --text-main: #f8fafc;
     --text-muted: #94a3b8;
-    
+
     --primary: #3b82f6;
     --primary-gradient: linear-gradient(135deg, #3b82f6, #06b6d4);
     --success: #10b981;
     --success-bg: rgba(16, 185, 129, 0.15);
     --danger: #ef4444;
     --danger-bg: rgba(239, 68, 68, 0.15);
-    
+
     --radius-lg: 20px;
     --radius-md: 16px;
     --radius-sm: 12px;
@@ -37,10 +37,8 @@ body {
     font-size: 24px;
 }
 
-/* ==== SKELETON LOADER ==== */
-.skeleton {
-    animation: pulse 1.5s infinite ease-in-out;
-}
+/* ==== SKELETON ==== */
+.skeleton { animation: pulse 1.5s infinite ease-in-out; }
 @keyframes pulse {
     0% { opacity: 0.6; }
     50% { opacity: 1; }
@@ -147,10 +145,10 @@ body {
     font-size: 20px; font-weight: 700;
     display: flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
-.device-avatar.large { 
-    width: 60px; height: 60px; font-size: 26px; 
-    background: var(--primary-gradient); 
-    color: white; 
+.device-avatar.large {
+    width: 60px; height: 60px; font-size: 26px;
+    background: var(--primary-gradient);
+    color: white;
     box-shadow: 0 4px 10px rgba(59, 130, 246, 0.3);
 }
 .device-info { flex: 1; min-width: 0; }
@@ -204,7 +202,7 @@ body {
 .nav-item.active { color: var(--primary); }
 .nav-item .material-symbols-rounded { font-size: 24px; }
 
-/* ==== ACTIVITY TAB (LOG SYSTEM) ==== */
+/* ==== ACTIVITY TAB ==== */
 .activity-list { display: flex; flex-direction: column; gap: 12px; }
 .activity-item {
     background: var(--bg-card); border: 1px solid var(--border-color);
@@ -220,7 +218,7 @@ body {
 .act-info p { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.4; word-break: break-word; }
 .act-time { font-size: 11px; color: var(--text-muted); font-weight: 500; margin-left: auto; white-space: nowrap; }
 
-/* ==== SETTINGS / PROFILE TAB ==== */
+/* ==== PROFILE TAB ==== */
 .settings-group { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); overflow: hidden; }
 .settings-item { display: flex; justify-content: space-between; align-items: center; padding: 16px; border-bottom: 1px solid var(--border-color); }
 .settings-item:last-child { border-bottom: none; }
@@ -241,9 +239,7 @@ body {
 #tg-photo { overflow: hidden; position: relative; }
 #tg-photo img { width: 100%; height: 100%; object-fit: cover; }
 
-/* ========================================================= */
-/* ==== BOTTOM SHEET & DETAILS ==== */
-/* ========================================================= */
+/* ==== BOTTOM SHEET ==== */
 .sheet-backdrop {
     position: fixed; inset: 0; z-index: 300;
     background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
@@ -260,7 +256,6 @@ body {
 .detail-header { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 20px; position: relative; }
 .detail-title h2 { margin: 0 0 6px; font-size: 20px; font-weight: 700; }
 .badge-connected { background: var(--success-bg); color: var(--success); font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.3); }
-.detail-sub { margin: 6px 0 0; font-size: 12px; color: var(--text-muted); }
 .close-sheet { position: absolute; right: 0; top: 0; }
 
 .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -274,16 +269,14 @@ body {
 .action-btn.secondary { background: rgba(255,255,255,0.05); color: var(--text-main); }
 .action-btn.danger { background: var(--danger-bg); color: var(--danger); border-color: rgba(239,68,68,0.3); }
 
-/* ========================================================= */
-/* ==== TERMINAL UI (ADB SHELL) ==== */
-/* ========================================================= */
+/* ==== TERMINAL ==== */
 .filter-pills { display: flex; gap: 8px; margin-bottom: 20px; overflow-x: auto; scrollbar-width: none; }
-.pill { 
+.pill {
     appearance: none; -webkit-appearance: none; display: inline-flex;
-    align-items: center; justify-content: center; background: var(--bg-card); 
-    border: 1px solid var(--border-color); color: var(--text-muted); 
-    padding: 8px 16px; border-radius: var(--radius-pill); 
-    font-size: 13px; font-family: inherit; font-weight: 600; 
+    align-items: center; justify-content: center; background: var(--bg-card);
+    border: 1px solid var(--border-color); color: var(--text-muted);
+    padding: 8px 16px; border-radius: var(--radius-pill);
+    font-size: 13px; font-family: inherit; font-weight: 600;
     white-space: nowrap; cursor: pointer; transition: all 0.2s;
 }
 .pill:active { transform: scale(0.95); }
@@ -293,20 +286,14 @@ body {
     flex: 1; background: #000000; border: 1px solid var(--border-color);
     border-radius: var(--radius-md); padding: 12px;
     font-family: 'Courier New', Courier, monospace; font-size: 12px;
-    color: #10b981; 
-    overflow-y: auto; 
-    /* Scroll horizontal dihilangkan, teks dipaksa turun ke bawah */
+    color: #10b981;
+    overflow-y: auto;
     margin-bottom: 10px; line-height: 1.5;
-    white-space: pre-wrap; 
+    white-space: pre-wrap;
     word-break: break-word;
 }
 
-.term-line { 
-    margin-bottom: 6px; 
-    white-space: pre-wrap; 
-    word-break: break-word;
-}
-
+.term-line { margin-bottom: 6px; white-space: pre-wrap; word-break: break-word; }
 .term-prompt { color: #3b82f6; font-weight: bold; margin-right: 6px; }
 .term-muted { color: #64748b; font-style: italic; }
 .term-error { color: #ef4444; }
@@ -321,9 +308,7 @@ body {
     padding: 10px 0; outline: none;
 }
 
-/* ========================================================= */
-/* ==== FULLSCREEN VIEWER (Kontrol Layar) ==== */
-/* ========================================================= */
+/* ==== VIEWER ==== */
 .viewer { position: fixed; inset: 0; z-index: 400; background: #000; }
 .viewer-header {
     position: absolute; top: 0; left: 0; right: 0; z-index: 20;
@@ -359,6 +344,36 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .spinner { border: 3px solid rgba(255,255,255,0.15); border-top-color: var(--primary); border-radius: 50%; width: 36px; height: 36px; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ==== AUDIO UNLOCK OVERLAY ==== */
+.audio-unlock-overlay {
+    position: fixed; inset: 0; z-index: 500;
+    background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; animation: fadeIn 0.3s ease;
+}
+.audio-unlock-content {
+    text-align: center; color: white; padding: 40px; max-width: 320px;
+    animation: pulseIn 0.4s ease;
+}
+.audio-unlock-content .material-symbols-rounded {
+    font-size: 72px; color: var(--primary); display: block; margin: 0 auto 20px;
+    animation: bounce 1.4s ease-in-out infinite;
+}
+.audio-unlock-content h3 {
+    margin: 0 0 12px; font-size: 22px; font-weight: 700;
+}
+.audio-unlock-content p {
+    margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.5;
+}
+@keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+}
+@keyframes pulseIn {
+    from { transform: scale(0.8); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+
 /* ==== TOAST ==== */
 .toast {
     position: fixed; left: 50%; bottom: 100px; transform: translate(-50%, 20px);
@@ -369,9 +384,7 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-/* ========================================================= */
 /* ==== FLOATING ADB TERMINAL ==== */
-/* ========================================================= */
 .fab-adb {
     position: absolute; right: 20px; bottom: 90px; z-index: 30;
     width: 50px; height: 50px; border-radius: 50%;
@@ -388,10 +401,10 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     background: rgba(11, 17, 32, 0.65); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 12px;
     display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-    left: 5%; bottom: 150px; 
+    left: 5%; bottom: 150px;
 }
 .ft-header {
-    padding: 8px 12px; background: rgba(255,255,255,0.15); 
+    padding: 8px 12px; background: rgba(255,255,255,0.15);
     display: flex; justify-content: space-between; align-items: center;
     cursor: grab; border-radius: 12px 12px 0 0;
     font-size: 11px; font-weight: 700; color: #fff; letter-spacing: 0.5px; touch-action: none;
@@ -404,8 +417,8 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .ft-output {
     flex: 1; padding: 10px; font-family: 'Courier New', Courier, monospace;
     font-size: 11px; color: #00FF88; overflow-y: auto; line-height: 1.4;
-    word-break: break-word; text-shadow: 0 1px 3px rgba(0,0,0,0.9); 
-    white-space: pre-wrap; /* Teks turun ke bawah */
+    word-break: break-word; text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    white-space: pre-wrap;
 }
 .ft-input-row {
     display: flex; padding: 6px 10px;
@@ -422,9 +435,7 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     border-radius: 6px; color: white; display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
 
-/* ========================================================= */
-/* ==== FIX SCROLLBAR UNTUK PC (TAMBAHAN BARU) ==== */
-/* ========================================================= */
+/* ==== HIDE SCROLLBAR ==== */
 .terminal-window::-webkit-scrollbar,
 .ft-output::-webkit-scrollbar,
 .activity-list::-webkit-scrollbar,
@@ -433,6 +444,6 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 }
 .terminal-window,
 .ft-output {
-    -ms-overflow-style: none;  /* IE and Edge */
-    scrollbar-width: none;  /* Firefox */
+    -ms-overflow-style: none;
+    scrollbar-width: none;
 }
