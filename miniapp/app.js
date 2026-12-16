@@ -13,16 +13,18 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
-// ⭐ FIX: watchdog untuk switch source
+// ⭐ watchdog untuk switch source
 let switchWatchdogTimer = null;
 
-// ⭐ FIX: guard agar renegotiation tidak overlap
+// ⭐ guard agar renegotiation tidak overlap
 let renegotiating = false;
 
 let renegotiationPollActive = false;
 let renegotiationPollTimer = null;
 
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
+const BATTERY_CACHE_MS = 15 * 60 * 1000;      // sukses: 15 menit
+const BATTERY_FAIL_CACHE_MS = 2 * 60 * 1000;  // gagal: 2 menit (hindari spam)
 
 function getHeaders() {
     return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
@@ -147,13 +149,71 @@ function getDisplayName(device) {
     return device.custom_name || device.device_name || 'Unknown Device';
 }
 
-// ⭐ FIX: 1 command saja (bukan 3 sequential)
-async function fetchDeviceBattery(deviceId) {
+// ==========================================
+// BATTERY FETCH (multi-fallback + parser fleksibel)
+// ==========================================
+async function sendSilentCommand(deviceId, cmd, timeoutSec = 8) {
     try {
-        const out = await sendSilentCommand(deviceId, "dumpsys battery | grep level");
-        const match = out.match(/level:\s*(\d+)/i);
-        return match ? parseInt(match[1]) : null;
-    } catch (e) { return null; }
+        await fetch(`${API_BASE}/api/terminal/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_id: deviceId, action: "shell", payload: { command: cmd } })
+        });
+        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=${timeoutSec}`);
+        const data = await res.json();
+        return data.output || '';
+    } catch (e) { return ''; }
+}
+
+function parseBatteryLevel(out) {
+    if (!out || typeof out !== 'string') return null;
+
+    let m = out.match(/(\d{1,3})\s*%/);
+    if (m) {
+        const v = parseInt(m[1], 10);
+        if (v >= 0 && v <= 100) return v;
+    }
+
+    m = out.match(/level\s*[:=]\s*(\d{1,3})/i);
+    if (m) {
+        const v = parseInt(m[1], 10);
+        if (v >= 0 && v <= 100) return v;
+    }
+
+    const trimmed = out.trim();
+    if (/^\d{1,3}$/.test(trimmed)) {
+        const v = parseInt(trimmed, 10);
+        if (v >= 0 && v <= 100) return v;
+    }
+
+    if (trimmed.length > 0 && trimmed.length <= 40) {
+        m = trimmed.match(/\b(\d{1,3})\b/);
+        if (m) {
+            const v = parseInt(m[1], 10);
+            if (v >= 0 && v <= 100) return v;
+        }
+    }
+
+    return null;
+}
+
+async function fetchDeviceBattery(deviceId) {
+    // 1. Custom command native (paling cepat & didukung agent)
+    let out = await sendSilentCommand(deviceId, "get_battery", 4);
+    let level = parseBatteryLevel(out);
+    if (level !== null) return level;
+
+    // 2. dumpsys battery TANPA pipe grep (pipe tidak didukung exec langsung)
+    out = await sendSilentCommand(deviceId, "dumpsys battery", 4);
+    level = parseBatteryLevel(out);
+    if (level !== null) return level;
+
+    // 3. Fallback terakhir: sysfs capacity
+    out = await sendSilentCommand(deviceId, "cat /sys/class/power_supply/battery/capacity", 3);
+    level = parseBatteryLevel(out);
+    if (level !== null) return level;
+
+    return null;
 }
 
 function getBatteryChipHtml(level, isLoading) {
@@ -171,9 +231,9 @@ function getBatteryChipHtml(level, isLoading) {
     return `<span class="${cls}"><span class="material-symbols-rounded" style="font-size:14px;">${icon}</span> ${level}%</span>`;
 }
 
-// ⭐ FIX: cache 15 menit
-const BATTERY_CACHE_MS = 15 * 60 * 1000;
-
+// ==========================================
+// LOAD DEVICES
+// ==========================================
 async function loadDevices(showLoading = true) {
     if (showLoading) renderSkeleton();
     try {
@@ -208,7 +268,7 @@ async function loadDevices(showLoading = true) {
             return;
         }
 
-        // ⭐ FIX: kumpulkan promise battery, jalankan paralel
+        // ⭐ kumpulkan promise battery untuk dijalankan paralel
         const batteryPromises = [];
 
         currentDevices.forEach(device => {
@@ -221,10 +281,18 @@ async function loadDevices(showLoading = true) {
             const card = document.createElement('div');
             card.className = 'device-card';
 
+            // ⭐ tentukan status cache baterai
             let batteryHtml;
+            let batteryHidden = false;
             const cached = batteryCache[device.device_id];
-            if (cached && (Date.now() - cached.time < BATTERY_CACHE_MS)) {
+            const isFreshSuccess = cached && cached.level !== null && (Date.now() - cached.time < BATTERY_CACHE_MS);
+            const isFreshFail = cached && cached.level === null && (Date.now() - cached.time < BATTERY_FAIL_CACHE_MS);
+
+            if (isFreshSuccess) {
                 batteryHtml = getBatteryChipHtml(cached.level, false);
+            } else if (isFreshFail) {
+                batteryHtml = '';
+                batteryHidden = true;
             } else if (isOnline) {
                 batteryHtml = getBatteryChipHtml(null, true);
             } else {
@@ -247,7 +315,7 @@ async function loadDevices(showLoading = true) {
                     </div>
                     ${isOnline ? `
                     <div class="device-tags">
-                        <span id="battery-${device.device_id}">${batteryHtml}</span>
+                        <span id="battery-${device.device_id}" class="tag-battery" style="${batteryHidden ? 'display:none;' : ''}">${batteryHtml}</span>
                         <span class="tag"><span class="material-symbols-rounded" style="font-size:14px;">${sourceInfo.icon}</span> ${sourceInfo.label}</span>
                     </div>
                     ` : ''}
@@ -261,7 +329,8 @@ async function loadDevices(showLoading = true) {
                     </button>
                 </div>`;
 
-            if (isOnline && (!cached || Date.now() - cached.time >= BATTERY_CACHE_MS)) {
+            // ⭐ hanya fetch jika online dan belum ada cache sukses/gagal yang segar
+            if (isOnline && !isFreshSuccess && !isFreshFail) {
                 batteryPromises.push(
                     fetchDeviceBattery(device.device_id).then(level => ({ id: device.device_id, level }))
                 );
@@ -305,17 +374,22 @@ async function loadDevices(showLoading = true) {
             listEl.appendChild(card);
         });
 
-        // ⭐ FIX: jalankan semua battery fetch paralel
+        // ⭐ eksekusi semua battery fetch paralel
         if (batteryPromises.length > 0) {
             Promise.all(batteryPromises).then(results => {
                 results.forEach(({ id, level }) => {
                     const batEl = document.getElementById(`battery-${id}`);
-                    if (batEl) {
-                        if (level !== null) {
+                    if (level !== null) {
+                        batteryCache[id] = { level: level, time: Date.now() };
+                        if (batEl) {
+                            batEl.style.display = '';
                             batEl.innerHTML = getBatteryChipHtml(level, false);
-                            batteryCache[id] = { level: level, time: Date.now() };
-                        } else {
-                            batEl.innerHTML = getBatteryChipHtml(null, false);
+                        }
+                    } else {
+                        batteryCache[id] = { level: null, time: Date.now() };
+                        if (batEl) {
+                            batEl.innerHTML = '';
+                            batEl.style.display = 'none';
                         }
                     }
                 });
@@ -357,19 +431,6 @@ window.renameCurrentDevice = function() {
         }
     }).catch(() => toast('Network error', 'error'));
 };
-
-async function sendSilentCommand(deviceId, cmd) {
-    try {
-        await fetch(`${API_BASE}/api/terminal/send`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ device_id: deviceId, action: "shell", payload: { command: cmd } })
-        });
-        const res = await fetch(`${API_BASE}/api/terminal/result/${deviceId}?timeout=8`);
-        const data = await res.json();
-        if (data.status === 'success') return data.output;
-        return data.output || 'Error';
-    } catch (e) { return 'Timeout'; }
-}
 
 function logActivity(title, desc, type = 'primary') {
     let logs = JSON.parse(localStorage.getItem('vynora_logs') || '[]');
@@ -641,7 +702,7 @@ function stopRenegotiationPolling() {
 
 async function handleRenegotiation(offerSdp, deviceId) {
     if (!peerConnection || peerConnection.connectionState === 'closed') return;
-    // ⭐ FIX: guard overlap
+    // ⭐ guard overlap
     if (renegotiating) {
         console.log('Renegotiation already in progress, ignoring offer');
         return;
@@ -720,7 +781,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     let videoTrackReceived = false;
     const thisSession = { closed: false };
 
-    // ⭐ FIX: watchdog 10s → 6s
+    // ⭐ watchdog 10s → 6s
     watchdogTimer = setTimeout(() => {
         if (!videoTrackReceived && peerConnection && !thisSession.closed) {
             toast('Connection is slow. Try toggling Wi-Fi/Data.', 'error');
@@ -770,7 +831,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             if (kind === 'video') {
                 videoTrackReceived = true;
                 if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
-                // ⭐ FIX: clear switch watchdog saat track baru datang
                 if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
                 videoEl.srcObject = null;
@@ -887,7 +947,6 @@ function stopViewing(silent = false) {
     if (icePollTimer) { clearTimeout(icePollTimer); icePollTimer = null; }
     if (iceSlowdownTimer) { clearTimeout(iceSlowdownTimer); iceSlowdownTimer = null; }
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
-    // ⭐ FIX: clear switch watchdog
     if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
     stopRenegotiationPolling();
@@ -917,7 +976,7 @@ function stopViewing(silent = false) {
 }
 
 // ==========================================
-// ⭐ FIX: switchSource — track swap via renegotiation (tanpa reconnect)
+// ⭐ switchSource — track swap via renegotiation (tanpa reconnect)
 // ==========================================
 async function switchSource(mode) {
     if (!currentDeviceId || switching) return;
@@ -941,7 +1000,6 @@ async function switchSource(mode) {
         loader.style.display = 'flex';
         loader.querySelector('span').textContent = `Switching to ${label}...`;
 
-        // ⭐ FIX: set watchdog sebelum kirim command
         if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); }
         switchWatchdogTimer = setTimeout(() => {
             if (currentSource === mode && loader.style.display !== 'none') {
@@ -951,16 +1009,11 @@ async function switchSource(mode) {
             switchWatchdogTimer = null;
         }, 8000);
 
-        // Kirim command ke child — child akan track-swap + createOffer
-        // Parent akan menerima offer baru via renegotiation polling
         await fetch(`${API_BASE}/api/signaling/command/${devId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ command: mode })
         });
-
-        // ⭐ FIX: TIDAK ada stopViewing / startViewing di sini!
-        // Renegotiation poll akan pick up offer baru dan ontrack akan update video
     } catch (e) {
         currentSource = previousSource;
         setActiveSourceButton(previousSource);
