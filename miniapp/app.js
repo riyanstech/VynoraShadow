@@ -13,9 +13,6 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
-let audioCtx = null;
-let audioNodes = null;
-
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 
 function getHeaders() {
@@ -37,46 +34,28 @@ function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// ==========================================
-// BRAND DETECTION
-// ==========================================
 function getBrandInfo(deviceName) {
     const name = (deviceName || '').toLowerCase();
-    if (name.includes('samsung') || name.includes('galaxy'))
-        return { color: '#1428A0', label: 'Samsung', initial: 'S' };
-    if (name.includes('xiaomi') || name.includes('redmi') || name.includes('poco') || name.includes('mi '))
-        return { color: '#FF6900', label: 'Xiaomi', initial: 'X' };
-    if (name.includes('oppo'))
-        return { color: '#1A6B3C', label: 'OPPO', initial: 'O' };
-    if (name.includes('vivo'))
-        return { color: '#415FFF', label: 'Vivo', initial: 'V' };
-    if (name.includes('realme'))
-        return { color: '#FFC915', label: 'Realme', initial: 'R' };
-    if (name.includes('oneplus') || name.includes('one plus'))
-        return { color: '#F5010C', label: 'OnePlus', initial: '1' };
-    if (name.includes('google') || name.includes('pixel'))
-        return { color: '#4285F4', label: 'Pixel', initial: 'G' };
-    if (name.includes('huawei'))
-        return { color: '#C7000B', label: 'Huawei', initial: 'H' };
-    if (name.includes('infinix'))
-        return { color: '#00B5A5', label: 'Infinix', initial: 'I' };
-    if (name.includes('tecno'))
-        return { color: '#0D5EAF', label: 'Tecno', initial: 'T' };
-    if (name.includes('motorola') || name.includes('moto'))
-        return { color: '#5C92FA', label: 'Motorola', initial: 'M' };
-    if (name.includes('asus'))
-        return { color: '#00539B', label: 'Asus', initial: 'A' };
-    if (name.includes('nokia'))
-        return { color: '#124191', label: 'Nokia', initial: 'N' };
-    if (name.includes('sony'))
-        return { color: '#111111', label: 'Sony', initial: 'S' };
-    if (name.includes('lg'))
-        return { color: '#A50034', label: 'LG', initial: 'L' };
+    if (name.includes('samsung') || name.includes('galaxy')) return { color: '#1428A0', label: 'Samsung', initial: 'S' };
+    if (name.includes('xiaomi') || name.includes('redmi') || name.includes('poco') || name.includes('mi ')) return { color: '#FF6900', label: 'Xiaomi', initial: 'X' };
+    if (name.includes('oppo')) return { color: '#1A6B3C', label: 'OPPO', initial: 'O' };
+    if (name.includes('vivo')) return { color: '#415FFF', label: 'Vivo', initial: 'V' };
+    if (name.includes('realme')) return { color: '#FFC915', label: 'Realme', initial: 'R' };
+    if (name.includes('oneplus') || name.includes('one plus')) return { color: '#F5010C', label: 'OnePlus', initial: '1' };
+    if (name.includes('google') || name.includes('pixel')) return { color: '#4285F4', label: 'Pixel', initial: 'G' };
+    if (name.includes('huawei')) return { color: '#C7000B', label: 'Huawei', initial: 'H' };
+    if (name.includes('infinix')) return { color: '#00B5A5', label: 'Infinix', initial: 'I' };
+    if (name.includes('tecno')) return { color: '#0D5EAF', label: 'Tecno', initial: 'T' };
+    if (name.includes('motorola') || name.includes('moto')) return { color: '#5C92FA', label: 'Motorola', initial: 'M' };
+    if (name.includes('asus')) return { color: '#00539B', label: 'Asus', initial: 'A' };
+    if (name.includes('nokia')) return { color: '#124191', label: 'Nokia', initial: 'N' };
+    if (name.includes('sony')) return { color: '#111111', label: 'Sony', initial: 'S' };
+    if (name.includes('lg')) return { color: '#A50034', label: 'LG', initial: 'L' };
     return { color: '#3b82f6', label: 'Android', initial: 'A' };
 }
 
 function getSourceInfo(source) {
-    switch(source) {
+    switch (source) {
         case 'screen': return { icon: 'desktop_windows', label: 'Screen' };
         case 'camera_front': return { icon: 'photo_camera_front', label: 'Front Cam' };
         case 'camera_back': return { icon: 'photo_camera_back', label: 'Back Cam' };
@@ -93,29 +72,23 @@ function getRelativeTime(isoString) {
         const diff = Math.floor((now - then) / 1000);
         if (diff < 5) return 'Just now';
         if (diff < 60) return `${diff}s ago`;
-        if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
-        if (diff < 86400) return `${Math.floor(diff/3600)}h ago`;
-        return `${Math.floor(diff/86400)}d ago`;
-    } catch(e) { return ''; }
+        if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+        if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+        return `${Math.floor(diff / 86400)}d ago`;
+    } catch (e) { return ''; }
 }
 
-// ==========================================
-// PROFILE
-// ==========================================
 function initProfile() {
     const nameEl = document.getElementById('tg-name');
     const userEl = document.getElementById('tg-username');
     const idEl = document.getElementById('tg-id');
     const photoEl = document.getElementById('tg-photo');
-
     if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
         const user = tg.initDataUnsafe.user;
         const fullName = user.first_name + (user.last_name ? ' ' + user.last_name : '');
-
         if (nameEl) nameEl.textContent = fullName;
         if (userEl) userEl.textContent = user.username ? '@' + user.username : 'No Username';
         if (idEl) idEl.textContent = user.id;
-
         if (photoEl) {
             if (user.photo_url) {
                 photoEl.innerHTML = `<img src="${user.photo_url}" style="width:100%; height:100%; border-radius:14px; object-fit:cover;">`;
@@ -130,9 +103,6 @@ function initProfile() {
     }
 }
 
-// ==========================================
-// NAVIGATION
-// ==========================================
 document.querySelectorAll('.nav-item').forEach(btn => {
     btn.onclick = () => {
         document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -148,9 +118,6 @@ document.querySelector('.close-sheet').onclick = () => {
     document.body.style.overflow = '';
 };
 
-// ==========================================
-// DEVICE RENDERING
-// ==========================================
 function renderSkeleton() {
     const list = document.getElementById('device-list');
     list.innerHTML = '';
@@ -176,19 +143,14 @@ async function fetchDeviceBattery(deviceId) {
         let out = await sendSilentCommand(deviceId, "get_battery");
         let match = out.match(/(\d+)%/);
         if (match) return parseInt(match[1]);
-
         out = await sendSilentCommand(deviceId, "dumpsys battery");
         match = out.match(/level:\s*(\d+)/i);
         if (match) return parseInt(match[1]);
-
         out = await sendSilentCommand(deviceId, "cat /sys/class/power_supply/battery/capacity");
         const lvl = parseInt(out.trim());
         if (!isNaN(lvl) && lvl >= 0 && lvl <= 100) return lvl;
-
         return null;
-    } catch (e) {
-        return null;
-    }
+    } catch (e) { return null; }
 }
 
 function getBatteryChipHtml(level, isLoading) {
@@ -215,7 +177,6 @@ async function loadDevices(showLoading = true) {
         currentDevices = data.devices || [];
 
         const online = currentDevices.filter(d => d.status === 'online').length;
-
         document.getElementById('stat-total').textContent = currentDevices.length;
         document.getElementById('stat-online').textContent = online;
         document.getElementById('stat-offline').textContent = currentDevices.length - online;
@@ -348,25 +309,18 @@ async function loadDevices(showLoading = true) {
     }
 }
 
-// ==========================================
-// RENAME DEVICE
-// ==========================================
 window.renameCurrentDevice = function() {
     const device = currentDevices.find(d => d.device_id === currentDeviceId);
     if (!device) return;
 
-    const currentDisplay = getDisplayName(device);
     const hardwareName = device.device_name || '';
-
     const newName = prompt(
         `Enter a custom name for this device.\n\nHardware name: ${hardwareName}\n\nLeave empty to reset to hardware name.`,
         device.custom_name || ''
     );
-
-    if (newName === null) return; // cancelled
+    if (newName === null) return;
 
     const trimmed = newName.trim();
-
     fetch(`${API_BASE}/api/devices/rename`, {
         method: 'POST',
         headers: getHeaders(),
@@ -386,9 +340,6 @@ window.renameCurrentDevice = function() {
     }).catch(() => toast('Network error', 'error'));
 };
 
-// ==========================================
-// SILENT COMMAND
-// ==========================================
 async function sendSilentCommand(deviceId, cmd) {
     try {
         await fetch(`${API_BASE}/api/terminal/send`, {
@@ -399,21 +350,14 @@ async function sendSilentCommand(deviceId, cmd) {
         const data = await res.json();
         if (data.status === 'success') return data.output;
         return data.output || 'Error';
-    } catch (e) {
-        return 'Timeout';
-    }
+    } catch (e) { return 'Timeout'; }
 }
 
-// ==========================================
-// ACTIVITY LOG
-// ==========================================
 function logActivity(title, desc, type = 'primary') {
     let logs = JSON.parse(localStorage.getItem('vynora_logs') || '[]');
     const time = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-
     logs.unshift({ title, desc, type, time });
     if (logs.length > 30) logs = logs.slice(0, 30);
-
     localStorage.setItem('vynora_logs', JSON.stringify(logs));
     renderLogs();
 }
@@ -421,7 +365,6 @@ function logActivity(title, desc, type = 'primary') {
 function renderLogs() {
     const list = document.getElementById('activity-list');
     const logs = JSON.parse(localStorage.getItem('vynora_logs') || '[]');
-
     if (logs.length === 0) {
         list.innerHTML = `<div class="empty-state">
             <span class="material-symbols-rounded">history</span>
@@ -429,7 +372,6 @@ function renderLogs() {
         </div>`;
         return;
     }
-
     list.innerHTML = logs.map(log => `
         <div class="activity-item">
             <div class="act-icon ${log.type}"><span class="material-symbols-rounded">terminal</span></div>
@@ -448,9 +390,6 @@ function clearLogs() {
     toast('Log cleared', 'success');
 }
 
-// ==========================================
-// TERMINAL
-// ==========================================
 document.getElementById('btn-adb-shell').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     document.getElementById('terminal-modal').classList.remove('hidden');
@@ -467,16 +406,9 @@ document.getElementById('btn-close-terminal').onclick = () => {
     document.body.style.overflow = '';
 };
 
-window.handleTerminalEnter = (e) => {
-    if (e.key === 'Enter') executeTerminal();
-};
-
+window.handleTerminalEnter = (e) => { if (e.key === 'Enter') executeTerminal(); };
 document.getElementById('btn-send-cmd').onclick = executeTerminal;
-
-window.runShellCmd = (cmd) => {
-    document.getElementById('term-input').value = cmd;
-    executeTerminal();
-};
+window.runShellCmd = (cmd) => { document.getElementById('term-input').value = cmd; executeTerminal(); };
 
 if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
@@ -508,29 +440,19 @@ async function executeTerminal() {
         await fetch(`${API_BASE}/api/terminal/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                device_id: currentDeviceId,
-                action: "shell",
-                payload: { command: cmd }
-            })
+            body: JSON.stringify({ device_id: currentDeviceId, action: "shell", payload: { command: cmd } })
         });
-
         const res = await fetch(`${API_BASE}/api/terminal/result/${currentDeviceId}?timeout=10`);
         const data = await res.json();
-
         if (document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
 
         if (data.status === 'success') {
             let cleanOutput = data.output.replace(/^Error:\s*/, '').replace(/\r/g, '');
-            if (!cleanOutput || cleanOutput.trim() === "") {
-                cleanOutput = "Command executed, but no data was returned.";
-            }
+            if (!cleanOutput || cleanOutput.trim() === "") cleanOutput = "Command executed, but no data was returned.";
             out.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput)}</div>`;
         } else {
             let errorMsg = data.output.replace(/\r/g, '');
-            if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Failed")) {
-                errorMsg = "Error: " + errorMsg;
-            }
+            if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Failed")) errorMsg = "Error: " + errorMsg;
             out.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg)}</div>`;
         }
     } catch (e) {
@@ -588,114 +510,16 @@ window.handleFileUpload = function(event) {
             await fetch(`${API_BASE}/api/terminal/send`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    device_id: currentDeviceId,
-                    action: "transfer_file",
-                    payload: { filename: file.name, data: base64Data }
-                })
+                body: JSON.stringify({ device_id: currentDeviceId, action: "transfer_file", payload: { filename: file.name, data: base64Data } })
             });
             toast('File sent to target device!', 'success');
-        } catch(e) {
-            toast('Failed to send file', 'error');
-        }
+        } catch (e) { toast('Failed to send file', 'error'); }
     };
     reader.readAsDataURL(file);
 };
 
 // ==========================================
-// AUDIO PROCESSING — GENTLE SETTINGS
-// ==========================================
-function setupAudioProcessing(stream) {
-    stopAudioProcessing();
-    try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return 'error';
-
-        audioCtx = new Ctx();
-        const source = audioCtx.createMediaStreamSource(stream);
-
-        // High-pass: buang gemuruh < 85 Hz
-        const highpass = audioCtx.createBiquadFilter();
-        highpass.type = 'highpass';
-        highpass.frequency.value = 85;
-        highpass.Q.value = 0.7;
-
-        // Low-pass: buang hiss > 7.5 kHz
-        const lowpass = audioCtx.createBiquadFilter();
-        lowpass.type = 'lowpass';
-        lowpass.frequency.value = 7500;
-        lowpass.Q.value = 0.7;
-
-        // Compressor: GENTLE (kurangi efek pumping/terulang)
-        const compressor = audioCtx.createDynamicsCompressor();
-        compressor.threshold.value = -20;   // was -32 (too aggressive)
-        compressor.knee.value = 24;
-        compressor.ratio.value = 4;         // was 12 (way too aggressive)
-        compressor.attack.value = 0.01;     // 10ms (was 3ms)
-        compressor.release.value = 0.35;    // 350ms (was 250ms)
-
-        // Master gain: modest boost
-        const gain = audioCtx.createGain();
-        gain.gain.value = 1.15;             // was 1.3
-
-        source.connect(highpass);
-        highpass.connect(lowpass);
-        lowpass.connect(compressor);
-        compressor.connect(gain);
-        gain.connect(audioCtx.destination);
-
-        audioNodes = { source, highpass, lowpass, compressor, gain };
-
-        if (audioCtx.state === 'suspended') {
-            console.log('AudioContext suspended — needs user gesture');
-            return 'suspended';
-        }
-
-        console.log('Audio processing active (gentle)');
-        return 'active';
-    } catch (e) {
-        console.error('Audio processing setup failed:', e);
-        stopAudioProcessing();
-        return 'error';
-    }
-}
-
-function stopAudioProcessing() {
-    try {
-        if (audioNodes) {
-            try { audioNodes.source?.disconnect(); } catch(e){}
-            try { audioNodes.highpass?.disconnect(); } catch(e){}
-            try { audioNodes.lowpass?.disconnect(); } catch(e){}
-            try { audioNodes.compressor?.disconnect(); } catch(e){}
-            try { audioNodes.gain?.disconnect(); } catch(e){}
-        }
-        if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
-    } catch(e) {}
-    audioCtx = null;
-    audioNodes = null;
-}
-
-function resumeAudioContext() {
-    if (audioCtx && audioCtx.state === 'suspended') {
-        return audioCtx.resume().then(() => true).catch(() => false);
-    }
-    return Promise.resolve(true);
-}
-
-function setAudioMuted(muted) {
-    if (audioNodes?.gain) {
-        audioNodes.gain.gain.value = muted ? 0 : 1.15;
-        return true;
-    }
-    return false;
-}
-
-function isAudioMuted() {
-    return audioNodes?.gain ? audioNodes.gain.gain.value < 0.01 : false;
-}
-
-// ==========================================
-// AUDIO UNLOCK + TOGGLE
+// AUDIO UNLOCK OVERLAY (simple — no Web Audio)
 // ==========================================
 function showAudioUnlockOverlay() {
     const existing = document.getElementById('audio-unlock-overlay');
@@ -711,21 +535,15 @@ function showAudioUnlockOverlay() {
             <p>Browser blocked autoplay. Tap anywhere to enable sound.</p>
         </div>
     `;
-    overlay.onclick = async () => {
-        const resumed = await resumeAudioContext();
-        if (resumed && audioCtx && audioCtx.state === 'running') {
-            overlay.remove();
-            const icon = document.getElementById('audio-icon');
-            if (icon) icon.textContent = 'volume_up';
-            toast('Audio enabled', 'success');
-            return;
-        }
+    overlay.onclick = () => {
         const audioEl = document.getElementById('remote-audio');
         if (audioEl && audioEl.srcObject) {
             audioEl.muted = false;
             audioEl.volume = 1.0;
             audioEl.play().then(() => {
                 overlay.remove();
+                const icon = document.getElementById('audio-icon');
+                if (icon) icon.textContent = 'volume_up';
                 toast('Audio enabled', 'success');
             }).catch(() => toast('Still blocked. Check browser permissions.', 'error'));
         } else {
@@ -736,16 +554,8 @@ function showAudioUnlockOverlay() {
 }
 
 document.getElementById('btn-audio-toggle').onclick = () => {
-    const icon = document.getElementById('audio-icon');
-    if (audioNodes?.gain) {
-        const muted = isAudioMuted();
-        setAudioMuted(!muted);
-        if (icon) icon.textContent = !muted ? 'volume_off' : 'volume_up';
-        toast(!muted ? 'Audio muted' : 'Audio enabled', 'info');
-        try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
-        return;
-    }
     const audioEl = document.getElementById('remote-audio');
+    const icon = document.getElementById('audio-icon');
     if (audioEl && audioEl.srcObject) {
         audioEl.muted = !audioEl.muted;
         if (icon) icon.textContent = audioEl.muted ? 'volume_off' : 'volume_up';
@@ -757,10 +567,7 @@ document.getElementById('btn-audio-toggle').onclick = () => {
 };
 
 window.muteChildAudio = async function(mute) {
-    if (!currentDeviceId) {
-        toast('No device selected', 'error');
-        return;
-    }
+    if (!currentDeviceId) { toast('No device selected', 'error'); return; }
     const cmd = mute ? 'mute_audio' : 'unmute_audio';
     try {
         await fetch(`${API_BASE}/api/signaling/command/${currentDeviceId}`, {
@@ -768,16 +575,16 @@ window.muteChildAudio = async function(mute) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ command: cmd })
         });
-        toast(mute ? 'Child microphone disabled' : 'Child microphone enabled', 'success');
+        const msg = mute
+            ? 'Child microphone disabled — other apps may record now'
+            : 'Child microphone enabled';
+        toast(msg, 'success');
         logActivity('Audio Control', mute ? 'Disabled child mic' : 'Enabled child mic', 'primary');
     } catch (e) {
         toast('Failed to send audio command', 'error');
     }
 };
 
-// ==========================================
-// WEBRTC VIEWER
-// ==========================================
 document.getElementById('btn-kontrol-layar').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     const device = currentDevices.find(d => d.device_id === currentDeviceId);
@@ -842,10 +649,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             loaderText.textContent = attempt === 0 ? 'Connecting...' : `Connecting (${attempt + 1}/3)...`;
             try {
                 const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}&timeout=8`);
-                if (offerRes.ok) {
-                    offerData = await offerRes.json();
-                    break;
-                }
+                if (offerRes.ok) { offerData = await offerRes.json(); break; }
             } catch (e) { }
         }
 
@@ -889,30 +693,21 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
 
             } else if (kind === 'audio') {
+                // ⭐ Simple: use <audio> element directly — no Web Audio processing
+                // Let WebRTC's own audio pipeline handle quality
                 const audioStream = new MediaStream([track]);
-                const result = setupAudioProcessing(audioStream);
-
-                if (result === 'active') {
-                    console.log('Audio path: Web Audio processing (gentle)');
-                    if (audioIcon) audioIcon.textContent = 'volume_up';
-                    logActivity('Audio', 'Audio connected', 'success');
-                } else if (result === 'suspended') {
-                    console.log('Audio path: Web Audio setup, needs user gesture');
-                    showAudioUnlockOverlay();
-                } else {
-                    console.log('Audio path: <audio> element fallback');
-                    if (audioEl) {
-                        audioEl.srcObject = audioStream;
-                        audioEl.muted = false;
-                        audioEl.volume = 1.0;
-                        audioEl.play().then(() => {
-                            if (audioIcon) audioIcon.textContent = 'volume_up';
-                            logActivity('Audio', 'Audio connected (basic)', 'success');
-                        }).catch(e => {
-                            console.log('Audio autoplay blocked:', e);
-                            showAudioUnlockOverlay();
-                        });
-                    }
+                if (audioEl) {
+                    audioEl.srcObject = audioStream;
+                    audioEl.muted = false;
+                    audioEl.volume = 1.0;
+                    audioEl.play().then(() => {
+                        console.log('Audio playing via <audio> element');
+                        if (audioIcon) audioIcon.textContent = 'volume_up';
+                        logActivity('Audio', 'Audio connected', 'success');
+                    }).catch(e => {
+                        console.log('Audio autoplay blocked:', e);
+                        showAudioUnlockOverlay();
+                    });
                 }
 
                 track.onmute = () => {
@@ -922,7 +717,9 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 track.onunmute = () => {
                     console.log('Audio track unmuted (remote)');
                     if (audioIcon) audioIcon.textContent = 'volume_up';
-                    resumeAudioContext();
+                    if (audioEl && audioEl.paused) {
+                        audioEl.play().catch(() => showAudioUnlockOverlay());
+                    }
                 };
             }
         };
@@ -999,8 +796,6 @@ function stopViewing(silent = false) {
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
 
-    stopAudioProcessing();
-
     const videoEl = document.getElementById('remote-video');
     if (videoEl) { videoEl.pause(); videoEl.srcObject = null; }
 
@@ -1066,9 +861,6 @@ document.getElementById('btn-stop').onclick = () => stopViewing();
 document.getElementById('btn-refresh').onclick = () => { loadDevices(); try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {} };
 document.getElementById('btn-pair-new').onclick = () => tg.close();
 
-// ==========================================
-// FLOATING TERMINAL
-// ==========================================
 const fabAdb = document.getElementById('btn-floating-adb');
 const floatingTerm = document.getElementById('floating-term');
 const btnCloseFt = document.getElementById('btn-close-ft');
@@ -1114,7 +906,6 @@ ftInput.addEventListener('focus', () => {
 async function executeFloatingTerminal() {
     const cmd = ftInput.value.trim();
     if (!cmd) return;
-
     ftInput.disabled = true;
     btnFtSend.disabled = true;
 
@@ -1129,29 +920,19 @@ async function executeFloatingTerminal() {
         await fetch(`${API_BASE}/api/terminal/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                device_id: currentDeviceId,
-                action: "shell",
-                payload: { command: cmd }
-            })
+            body: JSON.stringify({ device_id: currentDeviceId, action: "shell", payload: { command: cmd } })
         });
-
         const res = await fetch(`${API_BASE}/api/terminal/result/${currentDeviceId}?timeout=10`);
         const data = await res.json();
-
         if (document.getElementById('ft-loading')) document.getElementById('ft-loading').remove();
 
         if (data.status === 'success') {
             let cleanOutput = data.output.replace(/^Error:\s*/, '').replace(/\r/g, '');
-            if (!cleanOutput || cleanOutput.trim() === "") {
-                cleanOutput = "Success, no output.";
-            }
+            if (!cleanOutput || cleanOutput.trim() === "") cleanOutput = "Success, no output.";
             ftOutput.innerHTML += `<div class="term-line">${escapeHtml(cleanOutput)}</div>`;
         } else {
             let errorMsg = data.output.replace(/\r/g, '');
-            if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Failed")) {
-                errorMsg = "Error: " + errorMsg;
-            }
+            if (!errorMsg.startsWith("Error") && !errorMsg.startsWith("Failed")) errorMsg = "Error: " + errorMsg;
             ftOutput.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg)}</div>`;
         }
     } catch (e) {
@@ -1165,20 +946,14 @@ async function executeFloatingTerminal() {
     }
 }
 
-ftInput.addEventListener('keypress', (e) => {
-    if (e.key === 'Enter') executeFloatingTerminal();
-});
+ftInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') executeFloatingTerminal(); });
 btnFtSend.onclick = executeFloatingTerminal;
 
-// ==========================================
-// DRAG & DROP
-// ==========================================
 let isDragging = false;
 let startX = 0, startY = 0;
 let initialTranslateX = 0, initialTranslateY = 0;
 
 const dragHandle = document.getElementById('ft-drag-handle');
-
 dragHandle.addEventListener("pointerdown", dragStart, { passive: false });
 document.addEventListener("pointermove", drag, { passive: false });
 document.addEventListener("pointerup", dragEnd);
@@ -1223,15 +998,10 @@ function dragEnd(e) {
     if (isDragging) {
         isDragging = false;
         document.body.style.userSelect = '';
-        if (e.pointerId !== undefined) {
-            dragHandle.releasePointerCapture(e.pointerId);
-        }
+        if (e.pointerId !== undefined) dragHandle.releasePointerCapture(e.pointerId);
     }
 }
 
-// ==========================================
-// INIT
-// ==========================================
 initProfile();
 renderLogs();
 loadDevices();
