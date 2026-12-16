@@ -13,6 +13,10 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
+// ⭐ Renegotiation polling state
+let renegotiationPollActive = false;
+let renegotiationPollTimer = null;
+
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 
 function getHeaders() {
@@ -519,7 +523,7 @@ window.handleFileUpload = function(event) {
 };
 
 // ==========================================
-// AUDIO UNLOCK OVERLAY (simple — no Web Audio)
+// AUDIO UNLOCK OVERLAY (simple)
 // ==========================================
 function showAudioUnlockOverlay() {
     const existing = document.getElementById('audio-unlock-overlay');
@@ -576,15 +580,87 @@ window.muteChildAudio = async function(mute) {
             body: JSON.stringify({ command: cmd })
         });
         const msg = mute
-            ? 'Child microphone disabled — other apps may record now'
-            : 'Child microphone enabled';
+            ? 'Child microphone released — other apps can record now'
+            : 'Child microphone reacquiring...';
         toast(msg, 'success');
-        logActivity('Audio Control', mute ? 'Disabled child mic' : 'Enabled child mic', 'primary');
+        logActivity('Audio Control', mute ? 'Released child mic' : 'Reacquiring child mic', 'primary');
     } catch (e) {
         toast('Failed to send audio command', 'error');
     }
 };
 
+// ==========================================
+// RENEGOTIATION POLLING — RECEIVES NEW OFFERS
+// ==========================================
+async function startRenegotiationPolling(deviceId) {
+    if (renegotiationPollActive) return;
+    renegotiationPollActive = true;
+    console.log('Renegotiation polling started');
+
+    const poll = async () => {
+        if (!renegotiationPollActive) return;
+        if (!peerConnection || peerConnection.connectionState === 'closed') {
+            renegotiationPollActive = false;
+            return;
+        }
+        try {
+            const res = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}&timeout=2`);
+            if (res.ok) {
+                const data = await res.json();
+                if (data.sdp) {
+                    console.log('Renegotiation offer received, renegotiating...');
+                    await handleRenegotiation(data.sdp, deviceId);
+                }
+            }
+        } catch (e) {
+            // Timeout or network error — normal
+        }
+        if (renegotiationPollActive) {
+            renegotiationPollTimer = setTimeout(poll, 1500);
+        }
+    };
+    poll();
+}
+
+function stopRenegotiationPolling() {
+    renegotiationPollActive = false;
+    if (renegotiationPollTimer) {
+        clearTimeout(renegotiationPollTimer);
+        renegotiationPollTimer = null;
+    }
+}
+
+async function handleRenegotiation(offerSdp, deviceId) {
+    if (!peerConnection || peerConnection.connectionState === 'closed') return;
+
+    try {
+        // Set new remote offer
+        await peerConnection.setRemoteDescription(new RTCSessionDescription({
+            type: 'offer',
+            sdp: offerSdp
+        }));
+
+        // Create answer
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+
+        // Send answer to child
+        await fetch(`${API_BASE}/api/signaling/answer`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_id: deviceId, sdp: answer.sdp })
+        });
+
+        console.log('Renegotiation complete (answered)');
+        toast('Stream updated', 'info');
+    } catch (e) {
+        console.error('Renegotiation failed:', e);
+    }
+}
+
+// ==========================================
+// WEBRTC VIEWER
+// ==========================================
 document.getElementById('btn-kontrol-layar').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     const device = currentDevices.find(d => d.device_id === currentDeviceId);
@@ -693,15 +769,14 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
 
             } else if (kind === 'audio') {
-                // ⭐ Simple: use <audio> element directly — no Web Audio processing
-                // Let WebRTC's own audio pipeline handle quality
+                // Use audio element directly — no processing
                 const audioStream = new MediaStream([track]);
                 if (audioEl) {
                     audioEl.srcObject = audioStream;
                     audioEl.muted = false;
                     audioEl.volume = 1.0;
                     audioEl.play().then(() => {
-                        console.log('Audio playing via <audio> element');
+                        console.log('Audio playing');
                         if (audioIcon) audioIcon.textContent = 'volume_up';
                         logActivity('Audio', 'Audio connected', 'success');
                     }).catch(e => {
@@ -756,6 +831,8 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         if (!ansRes.ok) throw new Error("Failed to send answer");
 
         startIcePolling(deviceId);
+        // ⭐ Start renegotiation polling — for mute/unmute offers
+        startRenegotiationPolling(deviceId);
     } catch (err) {
         thisSession.closed = true;
         if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
@@ -794,6 +871,10 @@ function stopViewing(silent = false) {
     if (icePollTimer) { clearTimeout(icePollTimer); icePollTimer = null; }
     if (iceSlowdownTimer) { clearTimeout(iceSlowdownTimer); iceSlowdownTimer = null; }
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
+
+    // ⭐ Stop renegotiation polling
+    stopRenegotiationPolling();
+
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
 
     const videoEl = document.getElementById('remote-video');
