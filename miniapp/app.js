@@ -20,6 +20,7 @@ let renegotiationPollTimer = null;
 
 let viewerAudioDesired = true;
 let audioUnmuteRequested = false;
+let videoTrackReceived = false;
 
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 const BATTERY_CACHE_MS = 15 * 60 * 1000;
@@ -148,9 +149,6 @@ function getDisplayName(device) {
     return device.custom_name || device.device_name || 'Unknown Device';
 }
 
-// ==========================================
-// BATTERY
-// ==========================================
 async function sendSilentCommand(deviceId, cmd, timeoutSec = 8) {
     try {
         await fetch(`${API_BASE}/api/terminal/send`, {
@@ -166,25 +164,21 @@ async function sendSilentCommand(deviceId, cmd, timeoutSec = 8) {
 
 function parseBatteryLevel(out) {
     if (!out || typeof out !== 'string') return null;
-
     let m = out.match(/(\d{1,3})\s*%/);
     if (m) {
         const v = parseInt(m[1], 10);
         if (v >= 0 && v <= 100) return v;
     }
-
     m = out.match(/level\s*[:=]\s*(\d{1,3})/i);
     if (m) {
         const v = parseInt(m[1], 10);
         if (v >= 0 && v <= 100) return v;
     }
-
     const trimmed = out.trim();
     if (/^\d{1,3}$/.test(trimmed)) {
         const v = parseInt(trimmed, 10);
         if (v >= 0 && v <= 100) return v;
     }
-
     if (trimmed.length > 0 && trimmed.length <= 40) {
         m = trimmed.match(/\b(\d{1,3})\b/);
         if (m) {
@@ -192,7 +186,6 @@ function parseBatteryLevel(out) {
             if (v >= 0 && v <= 100) return v;
         }
     }
-
     return null;
 }
 
@@ -200,15 +193,12 @@ async function fetchDeviceBattery(deviceId) {
     let out = await sendSilentCommand(deviceId, "get_battery", 4);
     let level = parseBatteryLevel(out);
     if (level !== null) return level;
-
     out = await sendSilentCommand(deviceId, "dumpsys battery", 4);
     level = parseBatteryLevel(out);
     if (level !== null) return level;
-
     out = await sendSilentCommand(deviceId, "cat /sys/class/power_supply/battery/capacity", 3);
     level = parseBatteryLevel(out);
     if (level !== null) return level;
-
     return null;
 }
 
@@ -227,9 +217,6 @@ function getBatteryChipHtml(level, isLoading) {
     return `<span class="${cls}"><span class="material-symbols-rounded" style="font-size:14px;">${icon}</span> ${level}%</span>`;
 }
 
-// ==========================================
-// LOAD DEVICES
-// ==========================================
 async function loadDevices(showLoading = true) {
     if (showLoading) renderSkeleton();
     try {
@@ -589,9 +576,6 @@ window.handleFileUpload = function(event) {
     reader.readAsDataURL(file);
 };
 
-// ==========================================
-// AUDIO CONTROL
-// ==========================================
 function showAudioUnlockOverlay() {
     const existing = document.getElementById('audio-unlock-overlay');
     if (existing) existing.remove();
@@ -633,10 +617,19 @@ async function sendChildAudioCommand(mute, keepalive = false) {
             body: JSON.stringify({ command: mute ? 'mute_audio' : 'unmute_audio' }),
             keepalive: keepalive
         });
-        console.log(`Child audio command sent: ${mute ? 'mute_audio' : 'unmute_audio'} (keepalive=${keepalive})`);
-    } catch (e) {
-        console.log('sendChildAudioCommand failed:', e);
-    }
+    } catch (e) {}
+}
+
+async function sendStopStreamCommand(deviceId, keepalive = false) {
+    if (!deviceId) return;
+    try {
+        await fetch(`${API_BASE}/api/signaling/command/${deviceId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: 'stop_stream' }),
+            keepalive: keepalive
+        });
+    } catch (e) {}
 }
 
 document.getElementById('btn-audio-toggle').onclick = () => {
@@ -670,23 +663,15 @@ window.muteChildAudio = async function(mute) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ command: cmd })
         });
-        const msg = mute
-            ? 'Child microphone released — other apps can record now'
-            : 'Child microphone reacquiring...';
-        toast(msg, 'success');
-        logActivity('Audio Control', mute ? 'Released child mic' : 'Reacquiring child mic', 'primary');
+        toast(mute ? 'Child microphone released' : 'Child microphone reacquiring...', 'success');
     } catch (e) {
         toast('Failed to send audio command', 'error');
     }
 };
 
-// ==========================================
-// RENEGOTIATION POLLING
-// ==========================================
 async function startRenegotiationPolling(deviceId) {
     if (renegotiationPollActive) return;
     renegotiationPollActive = true;
-    console.log('Renegotiation polling started');
 
     const poll = async () => {
         if (!renegotiationPollActive) return;
@@ -698,10 +683,7 @@ async function startRenegotiationPolling(deviceId) {
             const res = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}&timeout=2`);
             if (res.ok) {
                 const data = await res.json();
-                if (data.sdp) {
-                    console.log('Renegotiation offer received, renegotiating...');
-                    await handleRenegotiation(data.sdp, deviceId);
-                }
+                if (data.sdp) await handleRenegotiation(data.sdp, deviceId);
             }
         } catch (e) {}
         if (renegotiationPollActive) {
@@ -721,28 +703,17 @@ function stopRenegotiationPolling() {
 
 async function handleRenegotiation(offerSdp, deviceId) {
     if (!peerConnection || peerConnection.connectionState === 'closed') return;
-    if (renegotiating) {
-        console.log('Renegotiation already in progress, ignoring offer');
-        return;
-    }
+    if (renegotiating) return;
     renegotiating = true;
     try {
-        await peerConnection.setRemoteDescription(new RTCSessionDescription({
-            type: 'offer',
-            sdp: offerSdp
-        }));
-
+        await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: offerSdp }));
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
-
         await fetch(`${API_BASE}/api/signaling/answer`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ device_id: deviceId, sdp: answer.sdp })
         });
-
-        console.log('Renegotiation complete (answered)');
-        toast('Stream updated', 'info');
     } catch (e) {
         console.error('Renegotiation failed:', e);
     } finally {
@@ -750,9 +721,6 @@ async function handleRenegotiation(offerSdp, deviceId) {
     }
 }
 
-// ==========================================
-// WEBRTC VIEWER
-// ==========================================
 document.getElementById('btn-kontrol-layar').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     const device = currentDevices.find(d => d.device_id === currentDeviceId);
@@ -765,7 +733,6 @@ function setActiveSourceButton(source) {
     });
 }
 
-// ⭐ Helper: kirim unmute hanya setelah video + ICE siap
 function maybeAutoUnmute() {
     if (audioUnmuteRequested || !viewerAudioDesired) return;
     if (!videoTrackReceived) return;
@@ -776,10 +743,13 @@ function maybeAutoUnmute() {
     sendChildAudioCommand(false);
 }
 
-let videoTrackReceived = false;
-
 async function startViewing(deviceId, name, skipReset = false, initialSource = 'screen') {
+    const prevDeviceId = currentDeviceId;
+    const hadActivePC = !!peerConnection;
+
     stopViewing(true);
+    if (hadActivePC && prevDeviceId) sendStopStreamCommand(prevDeviceId, false);
+
     currentDeviceId = deviceId;
     currentSource = initialSource || 'screen';
     setActiveSourceButton(currentSource);
@@ -800,7 +770,9 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     const loader = document.getElementById('video-loader');
     loader.style.display = 'flex';
     const loaderText = loader.querySelector('span');
-    loaderText.textContent = skipReset ? 'Connecting...' : 'Preparing session...';
+    loaderText.textContent = initialSource === 'screen'
+        ? 'Connecting... (approve screen prompt on device if shown)'
+        : 'Connecting...';
 
     const videoEl = document.getElementById('remote-video');
     videoEl.srcObject = null;
@@ -814,6 +786,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     }
 
     const thisSession = { closed: false };
+    const watchdogMs = initialSource === 'screen' ? 20000 : 8000;
 
     watchdogTimer = setTimeout(() => {
         if (!videoTrackReceived && peerConnection && !thisSession.closed) {
@@ -821,7 +794,7 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             stopViewing();
         }
         watchdogTimer = null;
-    }, 6000);
+    }, watchdogMs);
 
     try {
         if (!skipReset) {
@@ -830,7 +803,9 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
         let offerData = null;
         for (let attempt = 0; attempt < 3; attempt++) {
-            loaderText.textContent = attempt === 0 ? 'Connecting...' : `Connecting (${attempt + 1}/3)...`;
+            loaderText.textContent = attempt === 0
+                ? (initialSource === 'screen' ? 'Connecting... (approve screen prompt on device if shown)' : 'Connecting...')
+                : `Connecting (${attempt + 1}/3)...`;
             try {
                 const offerRes = await fetch(`${API_BASE}/api/signaling/offer?device_id=${deviceId}&timeout=8`);
                 if (offerRes.ok) { offerData = await offerRes.json(); break; }
@@ -859,8 +834,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             const track = event.track;
             const kind = track.kind;
 
-            console.log(`ontrack: kind=${kind}, id=${track.id}, muted=${track.muted}`);
-
             if (kind === 'video') {
                 videoTrackReceived = true;
                 if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
@@ -878,7 +851,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 c.classList.remove('portrait', 'landscape');
                 c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
 
-                // ⭐ Cek apakah sudah siap kirim unmute
                 maybeAutoUnmute();
 
             } else if (kind === 'audio') {
@@ -889,21 +861,15 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                     audioEl.muted = !viewerAudioDesired;
                     audioEl.volume = 1.0;
                     audioEl.play().then(() => {
-                        console.log('Audio playing');
                         if (audioIcon) audioIcon.textContent = viewerAudioDesired ? 'volume_up' : 'volume_off';
-                        logActivity('Audio', 'Audio connected', 'success');
                     }).catch(e => {
-                        console.log('Audio autoplay blocked:', e);
                         showAudioUnlockOverlay();
                     });
                 }
-
                 track.onmute = () => {
-                    console.log('Audio track muted (remote)');
                     if (audioIcon) audioIcon.textContent = 'volume_off';
                 };
                 track.onunmute = () => {
-                    console.log('Audio track unmuted (remote)');
                     if (audioIcon) audioIcon.textContent = 'volume_up';
                     if (audioEl && audioEl.paused) {
                         audioEl.play().catch(() => showAudioUnlockOverlay());
@@ -933,7 +899,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 stopViewing();
                 return;
             }
-            // ⭐ Kalau ICE connected, coba kirim unmute
             if (st === 'connected' || st === 'completed') {
                 maybeAutoUnmute();
             }
@@ -991,9 +956,9 @@ function stopViewing(silent = false) {
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
     if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
-    // ⭐ Saat viewer ditutup user (bukan silent), release mic child — keepalive
     if (!silent) {
         sendChildAudioCommand(true, true);
+        sendStopStreamCommand(currentDeviceId, true);
     }
 
     stopRenegotiationPolling();
@@ -1022,9 +987,6 @@ function stopViewing(silent = false) {
     }
 }
 
-// ==========================================
-// switchSource — track swap via renegotiation
-// ==========================================
 async function switchSource(mode) {
     if (!currentDeviceId || switching) return;
     if (mode === currentSource) return;
@@ -1048,13 +1010,14 @@ async function switchSource(mode) {
         loader.querySelector('span').textContent = `Switching to ${label}...`;
 
         if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); }
+        const switchTimeout = mode === 'screen' ? 20000 : 8000;
         switchWatchdogTimer = setTimeout(() => {
             if (currentSource === mode && loader.style.display !== 'none') {
                 loader.style.display = 'none';
                 toast('Switch timeout — try again', 'error');
             }
             switchWatchdogTimer = null;
-        }, 8000);
+        }, switchTimeout);
 
         await fetch(`${API_BASE}/api/signaling/command/${devId}`, {
             method: 'POST',
@@ -1224,9 +1187,6 @@ function dragEnd(e) {
     }
 }
 
-// ==========================================
-// SAFETY: release mic child saat mini app ditutup
-// ==========================================
 window.addEventListener('pagehide', () => {
     if (currentDeviceId) {
         try {
@@ -1234,6 +1194,12 @@ window.addEventListener('pagehide', () => {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ command: 'mute_audio' }),
+                keepalive: true
+            });
+            fetch(`${API_BASE}/api/signaling/command/${currentDeviceId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: 'stop_stream' }),
                 keepalive: true
             });
         } catch (e) {}
@@ -1247,6 +1213,12 @@ window.addEventListener('beforeunload', () => {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ command: 'mute_audio' }),
+                keepalive: true
+            });
+            fetch(`${API_BASE}/api/signaling/command/${currentDeviceId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: 'stop_stream' }),
                 keepalive: true
             });
         } catch (e) {}
