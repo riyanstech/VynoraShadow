@@ -13,22 +13,17 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
-// ⭐ watchdog untuk switch source
 let switchWatchdogTimer = null;
-
-// ⭐ guard agar renegotiation tidak overlap
 let renegotiating = false;
-
 let renegotiationPollActive = false;
 let renegotiationPollTimer = null;
 
-// ⭐ state audio viewer
 let viewerAudioDesired = true;
 let audioUnmuteRequested = false;
 
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
-const BATTERY_CACHE_MS = 15 * 60 * 1000;      // sukses: 15 menit
-const BATTERY_FAIL_CACHE_MS = 2 * 60 * 1000;  // gagal: 2 menit
+const BATTERY_CACHE_MS = 15 * 60 * 1000;
+const BATTERY_FAIL_CACHE_MS = 2 * 60 * 1000;
 
 function getHeaders() {
     return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
@@ -595,7 +590,7 @@ window.handleFileUpload = function(event) {
 };
 
 // ==========================================
-// AUDIO CONTROL (parent ↔ child mic)
+// AUDIO CONTROL
 // ==========================================
 function showAudioUnlockOverlay() {
     const existing = document.getElementById('audio-unlock-overlay');
@@ -629,15 +624,16 @@ function showAudioUnlockOverlay() {
     document.body.appendChild(overlay);
 }
 
-async function sendChildAudioCommand(mute) {
+async function sendChildAudioCommand(mute, keepalive = false) {
     if (!currentDeviceId) return;
     try {
         await fetch(`${API_BASE}/api/signaling/command/${currentDeviceId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ command: mute ? 'mute_audio' : 'unmute_audio' })
+            body: JSON.stringify({ command: mute ? 'mute_audio' : 'unmute_audio' }),
+            keepalive: keepalive
         });
-        console.log(`Child audio command sent: ${mute ? 'mute_audio' : 'unmute_audio'}`);
+        console.log(`Child audio command sent: ${mute ? 'mute_audio' : 'unmute_audio'} (keepalive=${keepalive})`);
     } catch (e) {
         console.log('sendChildAudioCommand failed:', e);
     }
@@ -653,14 +649,12 @@ document.getElementById('btn-audio-toggle').onclick = () => {
     const audioEl = document.getElementById('remote-audio');
     const icon = document.getElementById('audio-icon');
 
-    // Toggle: kalau sekarang desired ON → mute; OFF → unmute
     const nowMuted = viewerAudioDesired;
     viewerAudioDesired = !nowMuted;
 
     if (audioEl) audioEl.muted = nowMuted;
     if (icon) icon.textContent = nowMuted ? 'volume_off' : 'volume_up';
 
-    // ⭐ Beri tahu child untuk release / reacquire mic
     sendChildAudioCommand(nowMuted);
 
     toast(nowMuted ? 'Audio muted — child mic released' : 'Audio enabled — child mic reacquiring', 'info');
@@ -771,15 +765,28 @@ function setActiveSourceButton(source) {
     });
 }
 
+// ⭐ Helper: kirim unmute hanya setelah video + ICE siap
+function maybeAutoUnmute() {
+    if (audioUnmuteRequested || !viewerAudioDesired) return;
+    if (!videoTrackReceived) return;
+    if (!peerConnection) return;
+    const st = peerConnection.iceConnectionState;
+    if (st !== 'connected' && st !== 'completed') return;
+    audioUnmuteRequested = true;
+    sendChildAudioCommand(false);
+}
+
+let videoTrackReceived = false;
+
 async function startViewing(deviceId, name, skipReset = false, initialSource = 'screen') {
     stopViewing(true);
     currentDeviceId = deviceId;
     currentSource = initialSource || 'screen';
     setActiveSourceButton(currentSource);
 
-    // ⭐ Reset state audio sesi baru
     viewerAudioDesired = true;
     audioUnmuteRequested = false;
+    videoTrackReceived = false;
 
     document.getElementById('viewer-title').textContent = name.toUpperCase() || 'LIVE VIEWER';
     document.getElementById('viewer-view').classList.remove('hidden');
@@ -806,7 +813,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         audioEl.volume = 1.0;
     }
 
-    let videoTrackReceived = false;
     const thisSession = { closed: false };
 
     watchdogTimer = setTimeout(() => {
@@ -860,13 +866,8 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
                 if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
-                // ⭐ Setelah video tersambung, minta child aktifkan mic
-                if (viewerAudioDesired && !audioUnmuteRequested) {
-                    audioUnmuteRequested = true;
-                    sendChildAudioCommand(false);
-                }
                 videoEl.srcObject = null;
-                videoEl.srcObject = new MediaStream([track]);   // ⭐ hanya video, jangan seluruh stream
+                videoEl.srcObject = new MediaStream([track]);
                 videoEl.muted = true;
                 videoEl.play().then(() => {
                     loader.style.display = 'none';
@@ -877,12 +878,14 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 c.classList.remove('portrait', 'landscape');
                 c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
 
+                // ⭐ Cek apakah sudah siap kirim unmute
+                maybeAutoUnmute();
+
             } else if (kind === 'audio') {
                 const audioStream = new MediaStream([track]);
                 if (audioEl) {
                     audioEl.srcObject = null;
                     audioEl.srcObject = audioStream;
-                    // ⭐ Hormati state audio yang diinginkan
                     audioEl.muted = !viewerAudioDesired;
                     audioEl.volume = 1.0;
                     audioEl.play().then(() => {
@@ -919,14 +922,20 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         };
 
         peerConnection.oniceconnectionstatechange = () => {
+            const st = peerConnection?.iceConnectionState;
             if (!videoTrackReceived && loader.style.display !== 'none') {
-                loaderText.textContent = `Status: ${peerConnection?.iceConnectionState}...`;
+                loaderText.textContent = `Status: ${st}...`;
             }
-            if (peerConnection?.iceConnectionState === 'failed') {
+            if (st === 'failed') {
                 if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
                 loader.style.display = 'none';
                 toast('P2P connection failed. Network may block TURN.', 'error');
                 stopViewing();
+                return;
+            }
+            // ⭐ Kalau ICE connected, coba kirim unmute
+            if (st === 'connected' || st === 'completed') {
+                maybeAutoUnmute();
             }
         };
 
@@ -982,9 +991,9 @@ function stopViewing(silent = false) {
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
     if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
-    // ⭐ Saat viewer ditutup user (bukan silent), release mic child
+    // ⭐ Saat viewer ditutup user (bukan silent), release mic child — keepalive
     if (!silent) {
-        sendChildAudioCommand(true);
+        sendChildAudioCommand(true, true);
     }
 
     stopRenegotiationPolling();
@@ -1014,7 +1023,7 @@ function stopViewing(silent = false) {
 }
 
 // ==========================================
-// switchSource — track swap via renegotiation (tanpa reconnect)
+// switchSource — track swap via renegotiation
 // ==========================================
 async function switchSource(mode) {
     if (!currentDeviceId || switching) return;
