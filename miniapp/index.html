@@ -81,7 +81,6 @@
                 <button class="btn-text-small" onclick="clearLogs()">Clear</button>
             </div>
             <p class="muted" style="margin-top:-10px; margin-bottom: 20px;">Connection history and command log</p>
-
             <div class="activity-list" id="activity-list"></div>
         </section>
 
@@ -91,7 +90,6 @@
                     <h2>User Profile</h2>
                 </div>
             </div>
-
             <div class="workspace-card" style="align-items: center; justify-content: flex-start; padding: 20px;">
                 <div class="ws-left">
                     <div class="device-avatar large" id="tg-photo">?</div>
@@ -101,11 +99,10 @@
                     </div>
                 </div>
             </div>
-
             <div class="settings-group" style="margin-top: 20px;">
                 <div class="settings-item plain">
                     <span>Mini App Version</span>
-                    <span class="muted" style="color: var(--primary);">v2.5.0-shadow</span>
+                    <span class="muted" style="color: var(--primary);">v2.6.0-shadow</span>
                 </div>
                 <div class="settings-item plain">
                     <span>Telegram ID</span>
@@ -132,11 +129,15 @@
             <div class="drag-handle"></div>
 
             <div class="detail-header" style="margin-bottom: 24px;">
-                <div class="device-avatar large">A</div>
-                <div class="detail-title">
+                <div class="device-avatar large" id="detail-avatar">A</div>
+                <div class="detail-title" style="flex: 1;">
                     <h2 id="detail-name">Android Device</h2>
-                    <div class="detail-meta">
+                    <div class="detail-meta" style="display: flex; align-items: center; gap: 8px; margin-top: 6px;">
                         <span class="badge-connected">CONNECTED</span>
+                        <button onclick="renameCurrentDevice()" style="background: rgba(59,130,246,0.15); color: #3b82f6; border: 1px solid rgba(59,130,246,0.3); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                            <span class="material-symbols-rounded" style="font-size: 14px;">edit</span>
+                            Rename
+                        </button>
                     </div>
                 </div>
                 <button class="icon-btn circle close-sheet">
@@ -172,7 +173,6 @@
                     <span class="material-symbols-rounded">close</span>
                 </button>
             </div>
-
             <div class="filter-pills" style="margin-bottom: 10px; flex-wrap: wrap;">
                 <button class="pill active" onclick="runShellCmd('help')">Help</button>
                 <button class="pill" onclick="runShellCmd('get_battery')">Battery</button>
@@ -184,11 +184,9 @@
                 <button class="pill" onclick="muteChildAudio(true)">Mute Child Mic</button>
                 <button class="pill" onclick="muteChildAudio(false)">Unmute Child Mic</button>
             </div>
-
             <div class="terminal-window" id="terminal-output">
                 <div class="term-line">Vynora Shell v1.0 (Type a command below)</div>
             </div>
-
             <div class="terminal-input-row">
                 <span class="term-prompt">$</span>
                 <input type="text" id="term-input" placeholder="Type command..." autocomplete="off" onkeypress="handleTerminalEnter(event)">
@@ -232,7 +230,6 @@
                 </button>
             </div>
         </div>
-
         <div class="video-container" id="video-container">
             <video id="remote-video" autoplay playsinline muted></video>
             <audio id="remote-audio" autoplay playsinline></audio>
@@ -241,11 +238,9 @@
                 <span>Connecting...</span>
             </div>
         </div>
-
         <button id="btn-floating-adb" class="fab-adb">
             <span class="material-symbols-rounded">terminal</span>
         </button>
-
         <div id="floating-term" class="floating-term hidden">
             <div class="ft-header" id="ft-drag-handle">
                 <span>ADB Shell (Floating)</span>
@@ -262,7 +257,6 @@
                 <button id="btn-ft-send"><span class="material-symbols-rounded" style="font-size:18px;">send</span></button>
             </div>
         </div>
-
         <div class="viewer-controls" id="viewer-controls">
             <button class="source-btn active" data-source="screen">
                 <span class="material-symbols-rounded">desktop_windows</span><span>Screen</span>
