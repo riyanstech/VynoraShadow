@@ -22,9 +22,13 @@ let renegotiating = false;
 let renegotiationPollActive = false;
 let renegotiationPollTimer = null;
 
+// ⭐ state audio viewer
+let viewerAudioDesired = true;
+let audioUnmuteRequested = false;
+
 let batteryCache = JSON.parse(localStorage.getItem('vynora_battery') || '{}');
 const BATTERY_CACHE_MS = 15 * 60 * 1000;      // sukses: 15 menit
-const BATTERY_FAIL_CACHE_MS = 2 * 60 * 1000;  // gagal: 2 menit (hindari spam)
+const BATTERY_FAIL_CACHE_MS = 2 * 60 * 1000;  // gagal: 2 menit
 
 function getHeaders() {
     return { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData };
@@ -150,7 +154,7 @@ function getDisplayName(device) {
 }
 
 // ==========================================
-// BATTERY FETCH (multi-fallback + parser fleksibel)
+// BATTERY
 // ==========================================
 async function sendSilentCommand(deviceId, cmd, timeoutSec = 8) {
     try {
@@ -198,17 +202,14 @@ function parseBatteryLevel(out) {
 }
 
 async function fetchDeviceBattery(deviceId) {
-    // 1. Custom command native (paling cepat & didukung agent)
     let out = await sendSilentCommand(deviceId, "get_battery", 4);
     let level = parseBatteryLevel(out);
     if (level !== null) return level;
 
-    // 2. dumpsys battery TANPA pipe grep (pipe tidak didukung exec langsung)
     out = await sendSilentCommand(deviceId, "dumpsys battery", 4);
     level = parseBatteryLevel(out);
     if (level !== null) return level;
 
-    // 3. Fallback terakhir: sysfs capacity
     out = await sendSilentCommand(deviceId, "cat /sys/class/power_supply/battery/capacity", 3);
     level = parseBatteryLevel(out);
     if (level !== null) return level;
@@ -268,7 +269,6 @@ async function loadDevices(showLoading = true) {
             return;
         }
 
-        // ⭐ kumpulkan promise battery untuk dijalankan paralel
         const batteryPromises = [];
 
         currentDevices.forEach(device => {
@@ -281,7 +281,6 @@ async function loadDevices(showLoading = true) {
             const card = document.createElement('div');
             card.className = 'device-card';
 
-            // ⭐ tentukan status cache baterai
             let batteryHtml;
             let batteryHidden = false;
             const cached = batteryCache[device.device_id];
@@ -329,7 +328,6 @@ async function loadDevices(showLoading = true) {
                     </button>
                 </div>`;
 
-            // ⭐ hanya fetch jika online dan belum ada cache sukses/gagal yang segar
             if (isOnline && !isFreshSuccess && !isFreshFail) {
                 batteryPromises.push(
                     fetchDeviceBattery(device.device_id).then(level => ({ id: device.device_id, level }))
@@ -374,7 +372,6 @@ async function loadDevices(showLoading = true) {
             listEl.appendChild(card);
         });
 
-        // ⭐ eksekusi semua battery fetch paralel
         if (batteryPromises.length > 0) {
             Promise.all(batteryPromises).then(results => {
                 results.forEach(({ id, level }) => {
@@ -597,6 +594,9 @@ window.handleFileUpload = function(event) {
     reader.readAsDataURL(file);
 };
 
+// ==========================================
+// AUDIO CONTROL (parent ↔ child mic)
+// ==========================================
 function showAudioUnlockOverlay() {
     const existing = document.getElementById('audio-unlock-overlay');
     if (existing) existing.remove();
@@ -629,17 +629,42 @@ function showAudioUnlockOverlay() {
     document.body.appendChild(overlay);
 }
 
+async function sendChildAudioCommand(mute) {
+    if (!currentDeviceId) return;
+    try {
+        await fetch(`${API_BASE}/api/signaling/command/${currentDeviceId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: mute ? 'mute_audio' : 'unmute_audio' })
+        });
+        console.log(`Child audio command sent: ${mute ? 'mute_audio' : 'unmute_audio'}`);
+    } catch (e) {
+        console.log('sendChildAudioCommand failed:', e);
+    }
+}
+
 document.getElementById('btn-audio-toggle').onclick = () => {
-    const audioEl = document.getElementById('remote-audio');
-    const icon = document.getElementById('audio-icon');
-    if (audioEl && audioEl.srcObject) {
-        audioEl.muted = !audioEl.muted;
-        if (icon) icon.textContent = audioEl.muted ? 'volume_off' : 'volume_up';
-        toast(audioEl.muted ? 'Audio muted' : 'Audio enabled', 'info');
-        try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
+    const viewerVisible = !document.getElementById('viewer-view').classList.contains('hidden');
+    if (!viewerVisible) {
+        toast('No active viewer', 'info');
         return;
     }
-    toast('No active audio', 'info');
+
+    const audioEl = document.getElementById('remote-audio');
+    const icon = document.getElementById('audio-icon');
+
+    // Toggle: kalau sekarang desired ON → mute; OFF → unmute
+    const nowMuted = viewerAudioDesired;
+    viewerAudioDesired = !nowMuted;
+
+    if (audioEl) audioEl.muted = nowMuted;
+    if (icon) icon.textContent = nowMuted ? 'volume_off' : 'volume_up';
+
+    // ⭐ Beri tahu child untuk release / reacquire mic
+    sendChildAudioCommand(nowMuted);
+
+    toast(nowMuted ? 'Audio muted — child mic released' : 'Audio enabled — child mic reacquiring', 'info');
+    try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
 };
 
 window.muteChildAudio = async function(mute) {
@@ -702,7 +727,6 @@ function stopRenegotiationPolling() {
 
 async function handleRenegotiation(offerSdp, deviceId) {
     if (!peerConnection || peerConnection.connectionState === 'closed') return;
-    // ⭐ guard overlap
     if (renegotiating) {
         console.log('Renegotiation already in progress, ignoring offer');
         return;
@@ -753,6 +777,10 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     currentSource = initialSource || 'screen';
     setActiveSourceButton(currentSource);
 
+    // ⭐ Reset state audio sesi baru
+    viewerAudioDesired = true;
+    audioUnmuteRequested = false;
+
     document.getElementById('viewer-title').textContent = name.toUpperCase() || 'LIVE VIEWER';
     document.getElementById('viewer-view').classList.remove('hidden');
     document.getElementById('bottom-nav').classList.add('hidden');
@@ -781,7 +809,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     let videoTrackReceived = false;
     const thisSession = { closed: false };
 
-    // ⭐ watchdog 10s → 6s
     watchdogTimer = setTimeout(() => {
         if (!videoTrackReceived && peerConnection && !thisSession.closed) {
             toast('Connection is slow. Try toggling Wi-Fi/Data.', 'error');
@@ -833,6 +860,12 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
                 if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
+                // ⭐ Setelah video tersambung, minta child aktifkan mic
+                if (viewerAudioDesired && !audioUnmuteRequested) {
+                    audioUnmuteRequested = true;
+                    sendChildAudioCommand(false);
+                }
+
                 videoEl.srcObject = null;
                 videoEl.srcObject = stream;
                 videoEl.muted = true;
@@ -850,11 +883,12 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 if (audioEl) {
                     audioEl.srcObject = null;
                     audioEl.srcObject = audioStream;
-                    audioEl.muted = false;
+                    // ⭐ Hormati state audio yang diinginkan
+                    audioEl.muted = !viewerAudioDesired;
                     audioEl.volume = 1.0;
                     audioEl.play().then(() => {
                         console.log('Audio playing');
-                        if (audioIcon) audioIcon.textContent = 'volume_up';
+                        if (audioIcon) audioIcon.textContent = viewerAudioDesired ? 'volume_up' : 'volume_off';
                         logActivity('Audio', 'Audio connected', 'success');
                     }).catch(e => {
                         console.log('Audio autoplay blocked:', e);
@@ -949,6 +983,11 @@ function stopViewing(silent = false) {
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
     if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
+    // ⭐ Saat viewer ditutup user (bukan silent), release mic child
+    if (!silent) {
+        sendChildAudioCommand(true);
+    }
+
     stopRenegotiationPolling();
 
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
@@ -976,7 +1015,7 @@ function stopViewing(silent = false) {
 }
 
 // ==========================================
-// ⭐ switchSource — track swap via renegotiation (tanpa reconnect)
+// switchSource — track swap via renegotiation (tanpa reconnect)
 // ==========================================
 async function switchSource(mode) {
     if (!currentDeviceId || switching) return;
@@ -1176,6 +1215,35 @@ function dragEnd(e) {
         if (e.pointerId !== undefined) dragHandle.releasePointerCapture(e.pointerId);
     }
 }
+
+// ==========================================
+// SAFETY: release mic child saat mini app ditutup
+// ==========================================
+window.addEventListener('pagehide', () => {
+    if (currentDeviceId) {
+        try {
+            fetch(`${API_BASE}/api/signaling/command/${currentDeviceId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: 'mute_audio' }),
+                keepalive: true
+            });
+        } catch (e) {}
+    }
+});
+
+window.addEventListener('beforeunload', () => {
+    if (currentDeviceId) {
+        try {
+            fetch(`${API_BASE}/api/signaling/command/${currentDeviceId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: 'mute_audio' }),
+                keepalive: true
+            });
+        } catch (e) {}
+    }
+});
 
 initProfile();
 renderLogs();
