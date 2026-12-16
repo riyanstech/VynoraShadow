@@ -13,9 +13,6 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
-// ==========================================
-// 0. AUDIO PROCESSING STATE
-// ==========================================
 let audioCtx = null;
 let audioNodes = null;
 
@@ -41,7 +38,69 @@ function escapeHtml(s) {
 }
 
 // ==========================================
-// 1. PROFILE
+// BRAND DETECTION
+// ==========================================
+function getBrandInfo(deviceName) {
+    const name = (deviceName || '').toLowerCase();
+    if (name.includes('samsung') || name.includes('galaxy'))
+        return { color: '#1428A0', label: 'Samsung', initial: 'S' };
+    if (name.includes('xiaomi') || name.includes('redmi') || name.includes('poco') || name.includes('mi '))
+        return { color: '#FF6900', label: 'Xiaomi', initial: 'X' };
+    if (name.includes('oppo'))
+        return { color: '#1A6B3C', label: 'OPPO', initial: 'O' };
+    if (name.includes('vivo'))
+        return { color: '#415FFF', label: 'Vivo', initial: 'V' };
+    if (name.includes('realme'))
+        return { color: '#FFC915', label: 'Realme', initial: 'R' };
+    if (name.includes('oneplus') || name.includes('one plus'))
+        return { color: '#F5010C', label: 'OnePlus', initial: '1' };
+    if (name.includes('google') || name.includes('pixel'))
+        return { color: '#4285F4', label: 'Pixel', initial: 'G' };
+    if (name.includes('huawei'))
+        return { color: '#C7000B', label: 'Huawei', initial: 'H' };
+    if (name.includes('infinix'))
+        return { color: '#00B5A5', label: 'Infinix', initial: 'I' };
+    if (name.includes('tecno'))
+        return { color: '#0D5EAF', label: 'Tecno', initial: 'T' };
+    if (name.includes('motorola') || name.includes('moto'))
+        return { color: '#5C92FA', label: 'Motorola', initial: 'M' };
+    if (name.includes('asus'))
+        return { color: '#00539B', label: 'Asus', initial: 'A' };
+    if (name.includes('nokia'))
+        return { color: '#124191', label: 'Nokia', initial: 'N' };
+    if (name.includes('sony'))
+        return { color: '#111111', label: 'Sony', initial: 'S' };
+    if (name.includes('lg'))
+        return { color: '#A50034', label: 'LG', initial: 'L' };
+    return { color: '#3b82f6', label: 'Android', initial: 'A' };
+}
+
+function getSourceInfo(source) {
+    switch(source) {
+        case 'screen': return { icon: 'desktop_windows', label: 'Screen' };
+        case 'camera_front': return { icon: 'photo_camera_front', label: 'Front Cam' };
+        case 'camera_back': return { icon: 'photo_camera_back', label: 'Back Cam' };
+        default: return { icon: 'devices', label: 'Screen' };
+    }
+}
+
+function getRelativeTime(isoString) {
+    if (!isoString) return '';
+    try {
+        const then = new Date(isoString).getTime();
+        if (isNaN(then)) return '';
+        const now = Date.now();
+        const diff = Math.floor((now - then) / 1000);
+        if (diff < 5) return 'Just now';
+        if (diff < 60) return `${diff}s ago`;
+        if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
+        if (diff < 86400) return `${Math.floor(diff/3600)}h ago`;
+        return `${Math.floor(diff/86400)}d ago`;
+    } catch(e) { return ''; }
+}
+
+// ==========================================
+// PROFILE
 // ==========================================
 function initProfile() {
     const nameEl = document.getElementById('tg-name');
@@ -72,7 +131,7 @@ function initProfile() {
 }
 
 // ==========================================
-// 2. NAVIGATION
+// NAVIGATION
 // ==========================================
 document.querySelectorAll('.nav-item').forEach(btn => {
     btn.onclick = () => {
@@ -90,7 +149,7 @@ document.querySelector('.close-sheet').onclick = () => {
 };
 
 // ==========================================
-// 3. DEVICE LIST
+// DEVICE RENDERING
 // ==========================================
 function renderSkeleton() {
     const list = document.getElementById('device-list');
@@ -99,7 +158,7 @@ function renderSkeleton() {
         const sk = document.createElement('div');
         sk.className = 'device-card';
         sk.innerHTML = `
-            <div class="skeleton" style="width:50px;height:50px;border-radius:14px;flex-shrink:0;background:rgba(255,255,255,0.05);"></div>
+            <div class="skeleton" style="width:52px;height:52px;border-radius:14px;flex-shrink:0;background:rgba(255,255,255,0.05);"></div>
             <div style="flex:1;">
                 <div class="skeleton" style="height:16px;width:60%;margin-bottom:8px;background:rgba(255,255,255,0.05);"></div>
                 <div class="skeleton" style="height:12px;width:40%;background:rgba(255,255,255,0.05);"></div>
@@ -108,12 +167,8 @@ function renderSkeleton() {
     }
 }
 
-function getBatteryHtml(level) {
-    let icon = 'battery_full';
-    if (level <= 20) icon = 'battery_alert';
-    else if (level <= 50) icon = 'battery_3_bar';
-    else if (level <= 80) icon = 'battery_5_bar';
-    return `<span class="material-symbols-rounded" style="font-size:12px;">${icon}</span> ${level}%`;
+function getDisplayName(device) {
+    return device.custom_name || device.device_name || 'Unknown Device';
 }
 
 async function fetchDeviceBattery(deviceId) {
@@ -134,6 +189,21 @@ async function fetchDeviceBattery(deviceId) {
     } catch (e) {
         return null;
     }
+}
+
+function getBatteryChipHtml(level, isLoading) {
+    if (isLoading) {
+        return `<span class="tag"><span class="material-symbols-rounded" style="font-size:14px;">battery_unknown</span> ...</span>`;
+    }
+    if (level === null || level === undefined) {
+        return `<span class="tag"><span class="material-symbols-rounded" style="font-size:14px;">battery_unknown</span> -</span>`;
+    }
+    let icon = 'battery_full';
+    let cls = 'tag tag-success';
+    if (level <= 20) { icon = 'battery_alert'; cls = 'tag tag-danger'; }
+    else if (level <= 50) { icon = 'battery_3_bar'; cls = 'tag tag-warn'; }
+    else if (level <= 80) { icon = 'battery_5_bar'; cls = 'tag'; }
+    return `<span class="${cls}"><span class="material-symbols-rounded" style="font-size:14px;">${icon}</span> ${level}%</span>`;
 }
 
 async function loadDevices(showLoading = true) {
@@ -173,31 +243,42 @@ async function loadDevices(showLoading = true) {
 
         currentDevices.forEach(device => {
             const isOnline = device.status === 'online';
+            const displayName = getDisplayName(device);
+            const brand = getBrandInfo(displayName);
+            const sourceInfo = getSourceInfo(device.source);
+            const lastSeen = getRelativeTime(device.last_seen);
+
             const card = document.createElement('div');
             card.className = 'device-card';
 
-            let batteryHtml = `<span class="material-symbols-rounded" style="font-size:12px;">battery_unknown</span> -`;
+            let batteryHtml;
             const cached = batteryCache[device.device_id];
-
             if (cached && (Date.now() - cached.time < 300000)) {
-                batteryHtml = getBatteryHtml(cached.level);
+                batteryHtml = getBatteryChipHtml(cached.level, false);
             } else if (isOnline) {
-                batteryHtml = `<span class="material-symbols-rounded" style="font-size:12px;">battery_unknown</span> ...`;
+                batteryHtml = getBatteryChipHtml(null, true);
+            } else {
+                batteryHtml = getBatteryChipHtml(null, false);
             }
 
             card.innerHTML = `
-                <div class="device-avatar">${(device.device_name || '?').charAt(0).toUpperCase()}</div>
+                <div class="device-avatar brand-avatar" style="background: ${brand.color}22; color: ${brand.color}; border: 1.5px solid ${brand.color}44;">
+                    <span style="font-weight: 800;">${brand.initial}</span>
+                </div>
                 <div class="device-info">
-                    <h3>${escapeHtml(device.device_name)}</h3>
+                    <div class="device-name-row">
+                        <h3>${escapeHtml(displayName)}</h3>
+                        ${isOnline ? '<span class="live-dot"></span>' : ''}
+                    </div>
                     <div class="device-meta">
                         <span class="status-dot ${device.status}"></span>
-                        <span style="color: ${isOnline ? 'var(--success)' : 'var(--danger)'}">${isOnline ? 'Connected' : 'Offline'}</span>
+                        <span style="color: ${isOnline ? 'var(--success)' : 'var(--danger)'}; font-weight: 600;">${isOnline ? 'Online' : 'Offline'}</span>
+                        ${isOnline && lastSeen ? `<span class="meta-sep">·</span><span class="muted-small">${lastSeen}</span>` : ''}
                     </div>
                     ${isOnline ? `
                     <div class="device-tags">
-                        <span class="tag" id="battery-${device.device_id}">
-                            ${batteryHtml}
-                        </span>
+                        <span id="battery-${device.device_id}">${batteryHtml}</span>
+                        <span class="tag"><span class="material-symbols-rounded" style="font-size:14px;">${sourceInfo.icon}</span> ${sourceInfo.label}</span>
                     </div>
                     ` : ''}
                 </div>
@@ -215,21 +296,25 @@ async function loadDevices(showLoading = true) {
                     const batEl = document.getElementById(`battery-${device.device_id}`);
                     if (batEl) {
                         if (level !== null) {
-                            batEl.innerHTML = getBatteryHtml(level);
+                            batEl.innerHTML = getBatteryChipHtml(level, false);
                             batteryCache[device.device_id] = { level: level, time: Date.now() };
                             localStorage.setItem('vynora_battery', JSON.stringify(batteryCache));
                         } else {
-                            batEl.innerHTML = `<span class="material-symbols-rounded" style="font-size:12px;">battery_unknown</span> -`;
+                            batEl.innerHTML = getBatteryChipHtml(null, false);
                         }
                     }
                 });
             }
 
             card.onclick = (e) => {
-                if(e.target.closest('[data-action="delete"]')) return;
-                if(!isOnline) { toast('Device is offline.', 'error'); return; }
+                if (e.target.closest('[data-action="delete"]')) return;
+                if (!isOnline) { toast('Device is offline.', 'error'); return; }
 
-                document.getElementById('detail-name').textContent = device.device_name;
+                document.getElementById('detail-name').textContent = displayName;
+                document.getElementById('detail-avatar').textContent = brand.initial;
+                document.getElementById('detail-avatar').style.background = `${brand.color}22`;
+                document.getElementById('detail-avatar').style.color = brand.color;
+                document.getElementById('detail-avatar').style.borderColor = `${brand.color}44`;
 
                 currentDeviceId = device.device_id;
                 currentSource = device.source || 'screen';
@@ -241,11 +326,11 @@ async function loadDevices(showLoading = true) {
 
             card.querySelector('[data-action="delete"]').onclick = (e) => {
                 e.stopPropagation();
-                if(confirm('Remove this target device?')) {
+                if (confirm('Remove this target device?')) {
                     fetch(`${API_BASE}/api/devices/delete`, {
                         method: 'POST', headers: getHeaders(), body: JSON.stringify({ device_id: device.device_id })
                     }).then(res => {
-                        if(res.ok) {
+                        if (res.ok) {
                             toast('Device removed', 'success');
                             delete batteryCache[device.device_id];
                             localStorage.setItem('vynora_battery', JSON.stringify(batteryCache));
@@ -264,7 +349,45 @@ async function loadDevices(showLoading = true) {
 }
 
 // ==========================================
-// 4. SILENT COMMAND
+// RENAME DEVICE
+// ==========================================
+window.renameCurrentDevice = function() {
+    const device = currentDevices.find(d => d.device_id === currentDeviceId);
+    if (!device) return;
+
+    const currentDisplay = getDisplayName(device);
+    const hardwareName = device.device_name || '';
+
+    const newName = prompt(
+        `Enter a custom name for this device.\n\nHardware name: ${hardwareName}\n\nLeave empty to reset to hardware name.`,
+        device.custom_name || ''
+    );
+
+    if (newName === null) return; // cancelled
+
+    const trimmed = newName.trim();
+
+    fetch(`${API_BASE}/api/devices/rename`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({
+            device_id: currentDeviceId,
+            custom_name: trimmed || null
+        })
+    }).then(res => res.json()).then(data => {
+        if (data.status === 'success') {
+            const finalName = data.custom_name || data.device_name || 'Device';
+            document.getElementById('detail-name').textContent = finalName;
+            toast('Name updated', 'success');
+            loadDevices(false);
+        } else {
+            toast('Failed to rename', 'error');
+        }
+    }).catch(() => toast('Network error', 'error'));
+};
+
+// ==========================================
+// SILENT COMMAND
 // ==========================================
 async function sendSilentCommand(deviceId, cmd) {
     try {
@@ -282,7 +405,7 @@ async function sendSilentCommand(deviceId, cmd) {
 }
 
 // ==========================================
-// 5. ACTIVITY LOG
+// ACTIVITY LOG
 // ==========================================
 function logActivity(title, desc, type = 'primary') {
     let logs = JSON.parse(localStorage.getItem('vynora_logs') || '[]');
@@ -326,15 +449,13 @@ function clearLogs() {
 }
 
 // ==========================================
-// 6. TERMINAL & MODALS
+// TERMINAL
 // ==========================================
 document.getElementById('btn-adb-shell').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     document.getElementById('terminal-modal').classList.remove('hidden');
     document.getElementById('terminal-output').innerHTML = '<div class="term-line">Vynora Shell v1.0 (Type a command below)</div>';
-
     document.body.style.overflow = 'hidden';
-
     setTimeout(() => {
         document.getElementById('term-input').focus();
         document.getElementById('terminal-output').scrollTop = document.getElementById('terminal-output').scrollHeight;
@@ -397,7 +518,7 @@ async function executeTerminal() {
         const res = await fetch(`${API_BASE}/api/terminal/result/${currentDeviceId}?timeout=10`);
         const data = await res.json();
 
-        if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
+        if (document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
 
         if (data.status === 'success') {
             let cleanOutput = data.output.replace(/^Error:\s*/, '').replace(/\r/g, '');
@@ -413,7 +534,7 @@ async function executeTerminal() {
             out.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg)}</div>`;
         }
     } catch (e) {
-        if(document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
+        if (document.getElementById('loading-cmd')) document.getElementById('loading-cmd').remove();
         out.innerHTML += `<div class="term-line term-error">Failed to connect to server.</div>`;
     } finally {
         input.disabled = false;
@@ -436,7 +557,6 @@ window.confirmHideApp = function() {
     closeHideWarning();
     document.getElementById('detail-sheet').classList.add('hidden');
     document.getElementById('terminal-modal').classList.remove('hidden');
-
     document.getElementById('terminal-output').innerHTML = '<div class="term-line">Vynora Shell v1.0 (Type a command below)</div>';
     runShellCmd('hide_app');
 };
@@ -457,17 +577,13 @@ document.getElementById('btn-pick-file').onclick = () => {
 window.handleFileUpload = function(event) {
     const file = event.target.files[0];
     if (!file) return;
-
     toast('Reading file...', 'info');
     const reader = new FileReader();
-
     reader.onload = async function() {
         const base64Data = reader.result.split(',')[1];
-
         toast('Sending file to target device...', 'info');
         logActivity('File Transfer', file.name, 'success');
         document.getElementById('transfer-modal').classList.add('hidden');
-
         try {
             await fetch(`${API_BASE}/api/terminal/send`, {
                 method: 'POST',
@@ -487,57 +603,41 @@ window.handleFileUpload = function(event) {
 };
 
 // ==========================================
-// 7. AUDIO PROCESSING — NOISE REDUCTION
+// AUDIO PROCESSING — GENTLE SETTINGS
 // ==========================================
-
-/**
- * Setup Web Audio API processing chain for audio noise reduction.
- * Chain: source → highpass(85Hz) → lowpass(7.5kHz) → compressor → gain → destination
- *
- * Returns:
- *   'active'    - chain running, sound playing
- *   'suspended' - needs user gesture to resume (autoplay blocked)
- *   'error'     - setup failed, use <audio> element fallback
- */
 function setupAudioProcessing(stream) {
     stopAudioProcessing();
-
     try {
         const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) {
-            console.warn('Web Audio API not available');
-            return 'error';
-        }
+        if (!Ctx) return 'error';
 
         audioCtx = new Ctx();
-
         const source = audioCtx.createMediaStreamSource(stream);
 
-        // High-pass: remove rumble below 85 Hz (wind, handling, AC hum)
+        // High-pass: buang gemuruh < 85 Hz
         const highpass = audioCtx.createBiquadFilter();
         highpass.type = 'highpass';
         highpass.frequency.value = 85;
         highpass.Q.value = 0.7;
 
-        // Low-pass: remove hiss above 7.5 kHz
+        // Low-pass: buang hiss > 7.5 kHz
         const lowpass = audioCtx.createBiquadFilter();
         lowpass.type = 'lowpass';
         lowpass.frequency.value = 7500;
         lowpass.Q.value = 0.7;
 
-        // Compressor: normalize volume, reduce peaks
+        // Compressor: GENTLE (kurangi efek pumping/terulang)
         const compressor = audioCtx.createDynamicsCompressor();
-        compressor.threshold.value = -32;
+        compressor.threshold.value = -20;   // was -32 (too aggressive)
         compressor.knee.value = 24;
-        compressor.ratio.value = 12;
-        compressor.attack.value = 0.003;
-        compressor.release.value = 0.25;
+        compressor.ratio.value = 4;         // was 12 (way too aggressive)
+        compressor.attack.value = 0.01;     // 10ms (was 3ms)
+        compressor.release.value = 0.35;    // 350ms (was 250ms)
 
-        // Master gain (for mute toggle)
+        // Master gain: modest boost
         const gain = audioCtx.createGain();
-        gain.gain.value = 1.3;
+        gain.gain.value = 1.15;             // was 1.3
 
-        // Chain
         source.connect(highpass);
         highpass.connect(lowpass);
         lowpass.connect(compressor);
@@ -551,9 +651,8 @@ function setupAudioProcessing(stream) {
             return 'suspended';
         }
 
-        console.log('Audio processing active (highpass+lowpass+compressor)');
+        console.log('Audio processing active (gentle)');
         return 'active';
-
     } catch (e) {
         console.error('Audio processing setup failed:', e);
         stopAudioProcessing();
@@ -570,9 +669,7 @@ function stopAudioProcessing() {
             try { audioNodes.compressor?.disconnect(); } catch(e){}
             try { audioNodes.gain?.disconnect(); } catch(e){}
         }
-        if (audioCtx && audioCtx.state !== 'closed') {
-            audioCtx.close();
-        }
+        if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
     } catch(e) {}
     audioCtx = null;
     audioNodes = null;
@@ -580,34 +677,25 @@ function stopAudioProcessing() {
 
 function resumeAudioContext() {
     if (audioCtx && audioCtx.state === 'suspended') {
-        return audioCtx.resume().then(() => {
-            console.log('AudioContext resumed');
-            return true;
-        }).catch(e => {
-            console.error('AudioContext resume failed:', e);
-            return false;
-        });
+        return audioCtx.resume().then(() => true).catch(() => false);
     }
     return Promise.resolve(true);
 }
 
 function setAudioMuted(muted) {
     if (audioNodes?.gain) {
-        audioNodes.gain.gain.value = muted ? 0 : 1.3;
+        audioNodes.gain.gain.value = muted ? 0 : 1.15;
         return true;
     }
     return false;
 }
 
 function isAudioMuted() {
-    if (audioNodes?.gain) {
-        return audioNodes.gain.gain.value < 0.01;
-    }
-    return false;
+    return audioNodes?.gain ? audioNodes.gain.gain.value < 0.01 : false;
 }
 
 // ==========================================
-// 8. AUDIO UNLOCK OVERLAY
+// AUDIO UNLOCK + TOGGLE
 // ==========================================
 function showAudioUnlockOverlay() {
     const existing = document.getElementById('audio-unlock-overlay');
@@ -624,7 +712,6 @@ function showAudioUnlockOverlay() {
         </div>
     `;
     overlay.onclick = async () => {
-        // Resume Web Audio context
         const resumed = await resumeAudioContext();
         if (resumed && audioCtx && audioCtx.state === 'running') {
             overlay.remove();
@@ -633,8 +720,6 @@ function showAudioUnlockOverlay() {
             toast('Audio enabled', 'success');
             return;
         }
-
-        // Fallback to <audio> element
         const audioEl = document.getElementById('remote-audio');
         if (audioEl && audioEl.srcObject) {
             audioEl.muted = false;
@@ -642,9 +727,7 @@ function showAudioUnlockOverlay() {
             audioEl.play().then(() => {
                 overlay.remove();
                 toast('Audio enabled', 'success');
-            }).catch(e => {
-                toast('Still blocked. Check browser permissions.', 'error');
-            });
+            }).catch(() => toast('Still blocked. Check browser permissions.', 'error'));
         } else {
             overlay.remove();
         }
@@ -652,13 +735,8 @@ function showAudioUnlockOverlay() {
     document.body.appendChild(overlay);
 }
 
-// ==========================================
-// 9. AUDIO TOGGLE BUTTON
-// ==========================================
 document.getElementById('btn-audio-toggle').onclick = () => {
     const icon = document.getElementById('audio-icon');
-
-    // Prefer Web Audio path
     if (audioNodes?.gain) {
         const muted = isAudioMuted();
         setAudioMuted(!muted);
@@ -667,8 +745,6 @@ document.getElementById('btn-audio-toggle').onclick = () => {
         try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
         return;
     }
-
-    // Fallback to <audio> element
     const audioEl = document.getElementById('remote-audio');
     if (audioEl && audioEl.srcObject) {
         audioEl.muted = !audioEl.muted;
@@ -677,7 +753,6 @@ document.getElementById('btn-audio-toggle').onclick = () => {
         try { tg.HapticFeedback.impactOccurred('light'); } catch(e){}
         return;
     }
-
     toast('No active audio', 'info');
 };
 
@@ -701,12 +776,12 @@ window.muteChildAudio = async function(mute) {
 };
 
 // ==========================================
-// 10. WEBRTC VIEWER
+// WEBRTC VIEWER
 // ==========================================
 document.getElementById('btn-kontrol-layar').onclick = () => {
     document.getElementById('detail-sheet').classList.add('hidden');
     const device = currentDevices.find(d => d.device_id === currentDeviceId);
-    startViewing(currentDeviceId, device ? device.device_name : 'Device', false, currentSource);
+    startViewing(currentDeviceId, device ? getDisplayName(device) : 'Device', false, currentSource);
 };
 
 function setActiveSourceButton(source) {
@@ -815,22 +890,17 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
 
             } else if (kind === 'audio') {
                 const audioStream = new MediaStream([track]);
-
-                // ==========================================
-                // AUDIO PATH — NOISE REDUCED
-                // ==========================================
                 const result = setupAudioProcessing(audioStream);
 
                 if (result === 'active') {
-                    console.log('Audio path: Web Audio processing (noise reduced)');
+                    console.log('Audio path: Web Audio processing (gentle)');
                     if (audioIcon) audioIcon.textContent = 'volume_up';
-                    logActivity('Audio', 'Audio connected with noise filter', 'success');
+                    logActivity('Audio', 'Audio connected', 'success');
                 } else if (result === 'suspended') {
                     console.log('Audio path: Web Audio setup, needs user gesture');
                     showAudioUnlockOverlay();
                 } else {
-                    // Fallback to audio element (no filter)
-                    console.log('Audio path: <audio> element fallback (no filter)');
+                    console.log('Audio path: <audio> element fallback');
                     if (audioEl) {
                         audioEl.srcObject = audioStream;
                         audioEl.muted = false;
@@ -929,20 +999,13 @@ function stopViewing(silent = false) {
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
 
-    // ⭐ Clean up Web Audio processing
     stopAudioProcessing();
 
     const videoEl = document.getElementById('remote-video');
-    if (videoEl) {
-        videoEl.pause();
-        videoEl.srcObject = null;
-    }
+    if (videoEl) { videoEl.pause(); videoEl.srcObject = null; }
 
     const audioEl = document.getElementById('remote-audio');
-    if (audioEl) {
-        audioEl.pause();
-        audioEl.srcObject = null;
-    }
+    if (audioEl) { audioEl.pause(); audioEl.srcObject = null; }
 
     const overlay = document.getElementById('audio-unlock-overlay');
     if (overlay) overlay.remove();
@@ -951,7 +1014,6 @@ function stopViewing(silent = false) {
 
     document.getElementById('viewer-view').classList.add('hidden');
     document.getElementById('bottom-nav').classList.remove('hidden');
-
     document.getElementById('floating-term').classList.add('hidden');
     document.body.style.overflow = '';
 
@@ -1005,7 +1067,7 @@ document.getElementById('btn-refresh').onclick = () => { loadDevices(); try { tg
 document.getElementById('btn-pair-new').onclick = () => tg.close();
 
 // ==========================================
-// 11. FLOATING TERMINAL
+// FLOATING TERMINAL
 // ==========================================
 const fabAdb = document.getElementById('btn-floating-adb');
 const floatingTerm = document.getElementById('floating-term');
@@ -1020,7 +1082,6 @@ fabAdb.onclick = () => {
         floatingTerm.style.transform = '';
         floatingTerm.style.bottom = '150px';
         floatingTerm.style.left = '5%';
-
         ftInput.focus();
         try { tg.HapticFeedback.impactOccurred('medium'); } catch(e){}
     }
@@ -1036,12 +1097,10 @@ ftInput.addEventListener('focus', () => {
     if (window.visualViewport) {
         const viewportHeight = window.visualViewport.height;
         const termRect = floatingTerm.getBoundingClientRect();
-
         if (termRect.bottom > viewportHeight) {
             const offset = termRect.bottom - viewportHeight + 20;
             const transformMatrix = new DOMMatrixReadOnly(window.getComputedStyle(floatingTerm).transform);
             let newY = transformMatrix.m42 - offset;
-
             if (transformMatrix.m42 === 0) {
                 floatingTerm.style.bottom = `calc(150px + ${offset}px)`;
             } else {
@@ -1080,7 +1139,7 @@ async function executeFloatingTerminal() {
         const res = await fetch(`${API_BASE}/api/terminal/result/${currentDeviceId}?timeout=10`);
         const data = await res.json();
 
-        if(document.getElementById('ft-loading')) document.getElementById('ft-loading').remove();
+        if (document.getElementById('ft-loading')) document.getElementById('ft-loading').remove();
 
         if (data.status === 'success') {
             let cleanOutput = data.output.replace(/^Error:\s*/, '').replace(/\r/g, '');
@@ -1096,7 +1155,7 @@ async function executeFloatingTerminal() {
             ftOutput.innerHTML += `<div class="term-line term-error">${escapeHtml(errorMsg)}</div>`;
         }
     } catch (e) {
-        if(document.getElementById('ft-loading')) document.getElementById('ft-loading').remove();
+        if (document.getElementById('ft-loading')) document.getElementById('ft-loading').remove();
         ftOutput.innerHTML += `<div class="term-line term-error">Failed to connect to server.</div>`;
     } finally {
         ftInput.disabled = false;
@@ -1112,7 +1171,7 @@ ftInput.addEventListener('keypress', (e) => {
 btnFtSend.onclick = executeFloatingTerminal;
 
 // ==========================================
-// 12. DRAG & DROP
+// DRAG & DROP
 // ==========================================
 let isDragging = false;
 let startX = 0, startY = 0;
@@ -1126,27 +1185,22 @@ document.addEventListener("pointerup", dragEnd);
 
 function dragStart(e) {
     if (e.target.closest('#btn-close-ft')) return;
-
     if (floatingTerm.style.transform === "") {
         const rect = floatingTerm.getBoundingClientRect();
         floatingTerm.style.left = "0px";
         floatingTerm.style.top = "0px";
         floatingTerm.style.bottom = "auto";
-
         initialTranslateX = rect.left;
         initialTranslateY = rect.top;
-
         floatingTerm.style.transform = `translate3d(${initialTranslateX}px, ${initialTranslateY}px, 0)`;
     } else {
         const transformMatrix = new DOMMatrixReadOnly(window.getComputedStyle(floatingTerm).transform);
         initialTranslateX = transformMatrix.m41;
         initialTranslateY = transformMatrix.m42;
     }
-
     isDragging = true;
     startX = e.clientX;
     startY = e.clientY;
-
     document.body.style.userSelect = 'none';
     dragHandle.setPointerCapture(e.pointerId);
 }
@@ -1154,19 +1208,14 @@ function dragStart(e) {
 function drag(e) {
     if (!isDragging) return;
     e.preventDefault();
-
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
-
     let newX = initialTranslateX + dx;
     let newY = initialTranslateY + dy;
-
     const maxX = window.innerWidth - floatingTerm.offsetWidth - 10;
     const maxY = (window.visualViewport ? window.visualViewport.height : window.innerHeight) - floatingTerm.offsetHeight - 10;
-
     newX = Math.max(10, Math.min(newX, maxX));
     newY = Math.max(10, Math.min(newY, maxY));
-
     floatingTerm.style.transform = `translate3d(${newX}px, ${newY}px, 0)`;
 }
 
@@ -1181,7 +1230,7 @@ function dragEnd(e) {
 }
 
 // ==========================================
-// 13. INITIALIZATION
+// INIT
 // ==========================================
 initProfile();
 renderLogs();
