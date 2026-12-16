@@ -865,9 +865,8 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                     audioUnmuteRequested = true;
                     sendChildAudioCommand(false);
                 }
-
                 videoEl.srcObject = null;
-                videoEl.srcObject = stream;
+                videoEl.srcObject = new MediaStream([track]);   // ⭐ hanya video, jangan seluruh stream
                 videoEl.muted = true;
                 videoEl.play().then(() => {
                     loader.style.display = 'none';
