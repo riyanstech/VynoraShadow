@@ -13,7 +13,12 @@ let currentDevices = [];
 let currentSource = 'screen';
 let switching = false;
 
-// ⭐ Renegotiation polling state
+// ⭐ FIX: watchdog untuk switch source
+let switchWatchdogTimer = null;
+
+// ⭐ FIX: guard agar renegotiation tidak overlap
+let renegotiating = false;
+
 let renegotiationPollActive = false;
 let renegotiationPollTimer = null;
 
@@ -142,18 +147,12 @@ function getDisplayName(device) {
     return device.custom_name || device.device_name || 'Unknown Device';
 }
 
+// ⭐ FIX: 1 command saja (bukan 3 sequential)
 async function fetchDeviceBattery(deviceId) {
     try {
-        let out = await sendSilentCommand(deviceId, "get_battery");
-        let match = out.match(/(\d+)%/);
-        if (match) return parseInt(match[1]);
-        out = await sendSilentCommand(deviceId, "dumpsys battery");
-        match = out.match(/level:\s*(\d+)/i);
-        if (match) return parseInt(match[1]);
-        out = await sendSilentCommand(deviceId, "cat /sys/class/power_supply/battery/capacity");
-        const lvl = parseInt(out.trim());
-        if (!isNaN(lvl) && lvl >= 0 && lvl <= 100) return lvl;
-        return null;
+        const out = await sendSilentCommand(deviceId, "dumpsys battery | grep level");
+        const match = out.match(/level:\s*(\d+)/i);
+        return match ? parseInt(match[1]) : null;
     } catch (e) { return null; }
 }
 
@@ -171,6 +170,9 @@ function getBatteryChipHtml(level, isLoading) {
     else if (level <= 80) { icon = 'battery_5_bar'; cls = 'tag'; }
     return `<span class="${cls}"><span class="material-symbols-rounded" style="font-size:14px;">${icon}</span> ${level}%</span>`;
 }
+
+// ⭐ FIX: cache 15 menit
+const BATTERY_CACHE_MS = 15 * 60 * 1000;
 
 async function loadDevices(showLoading = true) {
     if (showLoading) renderSkeleton();
@@ -206,6 +208,9 @@ async function loadDevices(showLoading = true) {
             return;
         }
 
+        // ⭐ FIX: kumpulkan promise battery, jalankan paralel
+        const batteryPromises = [];
+
         currentDevices.forEach(device => {
             const isOnline = device.status === 'online';
             const displayName = getDisplayName(device);
@@ -218,7 +223,7 @@ async function loadDevices(showLoading = true) {
 
             let batteryHtml;
             const cached = batteryCache[device.device_id];
-            if (cached && (Date.now() - cached.time < 300000)) {
+            if (cached && (Date.now() - cached.time < BATTERY_CACHE_MS)) {
                 batteryHtml = getBatteryChipHtml(cached.level, false);
             } else if (isOnline) {
                 batteryHtml = getBatteryChipHtml(null, true);
@@ -256,19 +261,10 @@ async function loadDevices(showLoading = true) {
                     </button>
                 </div>`;
 
-            if (isOnline && (!cached || Date.now() - cached.time >= 300000)) {
-                fetchDeviceBattery(device.device_id).then(level => {
-                    const batEl = document.getElementById(`battery-${device.device_id}`);
-                    if (batEl) {
-                        if (level !== null) {
-                            batEl.innerHTML = getBatteryChipHtml(level, false);
-                            batteryCache[device.device_id] = { level: level, time: Date.now() };
-                            localStorage.setItem('vynora_battery', JSON.stringify(batteryCache));
-                        } else {
-                            batEl.innerHTML = getBatteryChipHtml(null, false);
-                        }
-                    }
-                });
+            if (isOnline && (!cached || Date.now() - cached.time >= BATTERY_CACHE_MS)) {
+                batteryPromises.push(
+                    fetchDeviceBattery(device.device_id).then(level => ({ id: device.device_id, level }))
+                );
             }
 
             card.onclick = (e) => {
@@ -308,6 +304,24 @@ async function loadDevices(showLoading = true) {
 
             listEl.appendChild(card);
         });
+
+        // ⭐ FIX: jalankan semua battery fetch paralel
+        if (batteryPromises.length > 0) {
+            Promise.all(batteryPromises).then(results => {
+                results.forEach(({ id, level }) => {
+                    const batEl = document.getElementById(`battery-${id}`);
+                    if (batEl) {
+                        if (level !== null) {
+                            batEl.innerHTML = getBatteryChipHtml(level, false);
+                            batteryCache[id] = { level: level, time: Date.now() };
+                        } else {
+                            batEl.innerHTML = getBatteryChipHtml(null, false);
+                        }
+                    }
+                });
+                localStorage.setItem('vynora_battery', JSON.stringify(batteryCache));
+            });
+        }
     } catch (err) {
         toast(err.message, 'error');
     }
@@ -522,9 +536,6 @@ window.handleFileUpload = function(event) {
     reader.readAsDataURL(file);
 };
 
-// ==========================================
-// AUDIO UNLOCK OVERLAY (simple)
-// ==========================================
 function showAudioUnlockOverlay() {
     const existing = document.getElementById('audio-unlock-overlay');
     if (existing) existing.remove();
@@ -590,7 +601,7 @@ window.muteChildAudio = async function(mute) {
 };
 
 // ==========================================
-// RENEGOTIATION POLLING — RECEIVES NEW OFFERS
+// RENEGOTIATION POLLING
 // ==========================================
 async function startRenegotiationPolling(deviceId) {
     if (renegotiationPollActive) return;
@@ -612,9 +623,7 @@ async function startRenegotiationPolling(deviceId) {
                     await handleRenegotiation(data.sdp, deviceId);
                 }
             }
-        } catch (e) {
-            // Timeout or network error — normal
-        }
+        } catch (e) {}
         if (renegotiationPollActive) {
             renegotiationPollTimer = setTimeout(poll, 1500);
         }
@@ -632,19 +641,21 @@ function stopRenegotiationPolling() {
 
 async function handleRenegotiation(offerSdp, deviceId) {
     if (!peerConnection || peerConnection.connectionState === 'closed') return;
-
+    // ⭐ FIX: guard overlap
+    if (renegotiating) {
+        console.log('Renegotiation already in progress, ignoring offer');
+        return;
+    }
+    renegotiating = true;
     try {
-        // Set new remote offer
         await peerConnection.setRemoteDescription(new RTCSessionDescription({
             type: 'offer',
             sdp: offerSdp
         }));
 
-        // Create answer
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
-        // Send answer to child
         await fetch(`${API_BASE}/api/signaling/answer`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -655,6 +666,8 @@ async function handleRenegotiation(offerSdp, deviceId) {
         toast('Stream updated', 'info');
     } catch (e) {
         console.error('Renegotiation failed:', e);
+    } finally {
+        renegotiating = false;
     }
 }
 
@@ -707,13 +720,14 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
     let videoTrackReceived = false;
     const thisSession = { closed: false };
 
+    // ⭐ FIX: watchdog 10s → 6s
     watchdogTimer = setTimeout(() => {
         if (!videoTrackReceived && peerConnection && !thisSession.closed) {
             toast('Connection is slow. Try toggling Wi-Fi/Data.', 'error');
             stopViewing();
         }
         watchdogTimer = null;
-    }, 10000);
+    }, 6000);
 
     try {
         if (!skipReset) {
@@ -756,7 +770,10 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
             if (kind === 'video') {
                 videoTrackReceived = true;
                 if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
+                // ⭐ FIX: clear switch watchdog saat track baru datang
+                if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
+                videoEl.srcObject = null;
                 videoEl.srcObject = stream;
                 videoEl.muted = true;
                 videoEl.play().then(() => {
@@ -769,9 +786,9 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
                 c.classList.add((s.width || 0) >= (s.height || 0) ? 'landscape' : 'portrait');
 
             } else if (kind === 'audio') {
-                // Use audio element directly — no processing
                 const audioStream = new MediaStream([track]);
                 if (audioEl) {
+                    audioEl.srcObject = null;
                     audioEl.srcObject = audioStream;
                     audioEl.muted = false;
                     audioEl.volume = 1.0;
@@ -831,7 +848,6 @@ async function startViewing(deviceId, name, skipReset = false, initialSource = '
         if (!ansRes.ok) throw new Error("Failed to send answer");
 
         startIcePolling(deviceId);
-        // ⭐ Start renegotiation polling — for mute/unmute offers
         startRenegotiationPolling(deviceId);
     } catch (err) {
         thisSession.closed = true;
@@ -871,8 +887,9 @@ function stopViewing(silent = false) {
     if (icePollTimer) { clearTimeout(icePollTimer); icePollTimer = null; }
     if (iceSlowdownTimer) { clearTimeout(iceSlowdownTimer); iceSlowdownTimer = null; }
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
+    // ⭐ FIX: clear switch watchdog
+    if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
 
-    // ⭐ Stop renegotiation polling
     stopRenegotiationPolling();
 
     if (peerConnection) { peerConnection.close(); peerConnection = null; }
@@ -899,12 +916,18 @@ function stopViewing(silent = false) {
     }
 }
 
+// ==========================================
+// ⭐ FIX: switchSource — track swap via renegotiation (tanpa reconnect)
+// ==========================================
 async function switchSource(mode) {
     if (!currentDeviceId || switching) return;
     if (mode === currentSource) return;
+    if (renegotiating) {
+        toast('Please wait a moment...', 'info');
+        return;
+    }
 
     const devId = currentDeviceId;
-    const name = document.getElementById('viewer-title').textContent;
     const label = mode === 'screen' ? 'Screen' : mode === 'camera_front' ? 'Front Camera' : 'Back Camera';
     const previousSource = currentSource;
 
@@ -913,20 +936,38 @@ async function switchSource(mode) {
     try {
         setActiveSourceButton(mode);
         currentSource = mode;
+
         const loader = document.getElementById('video-loader');
         loader.style.display = 'flex';
         loader.querySelector('span').textContent = `Switching to ${label}...`;
 
+        // ⭐ FIX: set watchdog sebelum kirim command
+        if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); }
+        switchWatchdogTimer = setTimeout(() => {
+            if (currentSource === mode && loader.style.display !== 'none') {
+                loader.style.display = 'none';
+                toast('Switch timeout — try again', 'error');
+            }
+            switchWatchdogTimer = null;
+        }, 8000);
+
+        // Kirim command ke child — child akan track-swap + createOffer
+        // Parent akan menerima offer baru via renegotiation polling
         await fetch(`${API_BASE}/api/signaling/command/${devId}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: mode })
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: mode })
         });
-        await new Promise(r => setTimeout(r, 1400));
-        stopViewing(true);
-        await startViewing(devId, name, true, mode);
+
+        // ⭐ FIX: TIDAK ada stopViewing / startViewing di sini!
+        // Renegotiation poll akan pick up offer baru dan ontrack akan update video
     } catch (e) {
         currentSource = previousSource;
         setActiveSourceButton(previousSource);
         toast('Failed to switch source', 'error');
+        const loader = document.getElementById('video-loader');
+        loader.style.display = 'none';
+        if (switchWatchdogTimer) { clearTimeout(switchWatchdogTimer); switchWatchdogTimer = null; }
     } finally {
         document.querySelectorAll('.source-btn').forEach(b => b.disabled = false);
         switching = false;
